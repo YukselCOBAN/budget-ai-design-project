@@ -1,86 +1,176 @@
 import pandas as pd
+import numpy as np
 import joblib
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import train_test_split, StratifiedKFold, cross_validate
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.naive_bayes import MultinomialNB
 from sklearn.svm import LinearSVC
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.pipeline import Pipeline, FeatureUnion
-from sklearn.metrics import classification_report, accuracy_score, f1_score
 from sklearn.metrics import classification_report, accuracy_score, f1_score, confusion_matrix
 
-# 1. Veri setini yükle
-df = pd.read_csv("expenses_dataset.csv")
-print(f"Toplam kayıt sayısı: {len(df)}")
-print(f"Kategori dağılımı:\n{df['category'].value_counts()}\n")
+TURKISH_STOPWORDS = [
+    "ve", "veya", "ile", "için", "de", "da", "bu", "şu", "o", "bir",
+    "gibi", "kadar", "sonra", "önce", "daha", "en", "çok", "az", "her",
+    "tl", "try", "adet", "no", "sayılı"
+]
 
-# 2. Eğitim ve Test olarak ayır (%80 Eğitim, %20 Test)
-X_train, X_test, y_train, y_test = train_test_split(
-    df["description"],
-    df["category"],
-    test_size=0.20,
-    random_state=42,
-    stratify=df["category"]
-)
+def build_features(mode="union", use_stopwords=False):
+    sw = TURKISH_STOPWORDS if use_stopwords else None
+    if mode == "word_only":
+        return TfidfVectorizer(analyzer="word", ngram_range=(1, 2), lowercase=True, stop_words=sw)
+    elif mode == "char_only":
+        return TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), lowercase=True)
+    else:
+        return FeatureUnion([
+            ("word_tfidf", TfidfVectorizer(analyzer="word", ngram_range=(1, 2), lowercase=True, stop_words=sw)),
+            ("char_tfidf", TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), lowercase=True))
+        ])
 
-# Türkçe ekler ve POS kısaltmaları için Kelime + Karakter N-gram birleşimi
-def build_features():
-    return FeatureUnion([
-        ("word_tfidf", TfidfVectorizer(analyzer="word", ngram_range=(1, 2), lowercase=True)),
-        ("char_tfidf", TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), lowercase=True))
-    ])
+def run_training_and_evaluation(csv_path="expenses_dataset.csv", extra_records=None):
+    df = pd.read_csv(csv_path)
 
-# 3. Karşılaştırılacak modeller (2. Ara Rapor Deney 2 tablosu için)
-models = {
-    "Logistic Regression": LogisticRegression(max_iter=1000, C=2.0),
-    "Multinomial Naive Bayes": MultinomialNB(alpha=0.5),
-    "Calibrated Linear SVM": CalibratedClassifierCV(LinearSVC(random_state=42, C=1.0))
-}
+    # Aktif öğrenme (retrain) ile yeni doğrulanmış kayıtlar geldiyse birleştir
+    if extra_records:
+        extra_df = pd.DataFrame(extra_records)
+        if not extra_df.empty and {"description", "category"}.issubset(extra_df.columns):
+            df = pd.concat([df, extra_df[["description", "category"]]], ignore_index=True)
+            df.drop_duplicates(subset=["description", "category"], inplace=True)
 
-best_model = None
-best_score = 0
-best_name = ""
+    print(f"Toplam kayıt sayısı: {len(df)}")
+    print(f"Kategori dağılımı:\n{df['category'].value_counts()}\n")
 
-print("=" * 65)
-print("DENEY 2: GELİŞMİŞ NLP (KELİME + KARAKTER N-GRAM) KARŞILAŞTIRMASI")
-print("=" * 65)
+    # ---------------------------------------------------------
+    # DENEY A: ÖZNİTELİK AYRIŞTIRMA (ABLATION) & STOP-WORDS TESTİ
+    # ---------------------------------------------------------
+    print("=" * 70)
+    print("DENEY A: ÖZNİTELİK AYRIŞTIRMA (ABLATION) VE TÜRKÇE STOP-WORDS ANALİZİ")
+    print("=" * 70)
 
-for name, clf in models.items():
-    pipeline = Pipeline([
-        ("features", build_features()),
-        ("clf", clf)
-    ])
-    pipeline.fit(X_train, y_train)
-    y_pred = pipeline.predict(X_test)
+    skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+    ablation_configs = [
+        ("1. Sadece Kelime N-gram (1-2)", "word_only", False),
+        ("2. Sadece Karakter N-gram (char_wb 3-5)", "char_only", False),
+        ("3. Birleşik (Kelime + Karakter N-gram)", "union", False),
+        ("4. Birleşik + Türkçe Stop-Words", "union", True),
+    ]
 
-    acc = accuracy_score(y_test, y_pred)
-    macro_f1 = f1_score(y_test, y_pred, average="macro")
+    best_use_stopwords = False
+    best_cv_f1 = 0.0
+    ablation_results = []
 
-    print(f"\n▶ Model: {name}")
-    print(f"  Accuracy : %{acc * 100:.2f}")
-    print(f"  Macro-F1 : %{macro_f1 * 100:.2f}")
+    for label, mode, sw_flag in ablation_configs:
+        pipe = Pipeline([
+            ("features", build_features(mode=mode, use_stopwords=sw_flag)),
+            ("clf", LogisticRegression(max_iter=1000, C=2.0))
+        ])
+        cv_scores = cross_validate(
+            pipe, df["description"], df["category"],
+            cv=skf, scoring=["accuracy", "f1_macro"]
+        )
+        mean_acc = cv_scores["test_accuracy"].mean() * 100
+        std_acc = cv_scores["test_accuracy"].std() * 100
+        mean_f1 = cv_scores["test_f1_macro"].mean() * 100
+        std_f1 = cv_scores["test_f1_macro"].std() * 100
 
-    if macro_f1 >= best_score:
-        best_score = macro_f1
-        best_model = pipeline
-        best_name = name
+        print(f"▶ {label}")
+        print(f"  5-Fold Accuracy : %{mean_acc:.2f} (±%{std_acc:.2f})")
+        print(f"  5-Fold Macro-F1 : %{mean_f1:.2f} (±%{std_f1:.2f})\n")
 
-print("\n" + "=" * 65)
-print(f"🏆 Seçilen En İyi Model: {best_name} (Macro-F1: %{best_score * 100:.2f})")
-print("=" * 65)
+        ablation_results.append({
+            "config": label,
+            "cv_accuracy": round(mean_acc, 2),
+            "cv_macro_f1": round(mean_f1, 2)
+        })
 
-# Seçilen modelin detaylı sınıf bazlı raporu
-y_best_pred = best_model.predict(X_test)
-print("\nDetaylı Sınıflandırma Raporu:\n")
-print(classification_report(y_test, y_best_pred))
+        if mode == "union" and mean_f1 > best_cv_f1:
+            best_cv_f1 = mean_f1
+            best_use_stopwords = sw_flag
 
-labels = sorted(df["category"].unique())
-cm = confusion_matrix(y_test, y_best_pred, labels=labels)
-print("\nKarmaşıklık Matrisi (Confusion Matrix):\n")
-print(pd.DataFrame(cm, index=labels, columns=labels))
+    # ---------------------------------------------------------
+    # DENEY B: 5-KATLI ÇAPRAZ DOĞRULAMA İLE MODEL KARŞILAŞTIRMASI
+    # ---------------------------------------------------------
+    print("=" * 70)
+    print(f"DENEY B: 5-FOLD ÇAPRAZ DOĞRULAMA MODEL KARŞILAŞTIRMASI (Stop-words={best_use_stopwords})")
+    print("=" * 70)
 
-# 4. Tüm veriyle yeniden eğitip kaydet
-best_model.fit(df["description"], df["category"])
-joblib.dump(best_model, "expense_classifier.pkl")
-print("✅ Güncel model 'expense_classifier.pkl' olarak kaydedildi.")
+    models = {
+        "Logistic Regression": LogisticRegression(max_iter=1000, C=2.0),
+        "Multinomial Naive Bayes": MultinomialNB(alpha=0.5),
+        "Calibrated Linear SVM": CalibratedClassifierCV(LinearSVC(random_state=42, C=1.0))
+    }
+
+    best_model = None
+    best_score = 0
+    best_name = ""
+    model_comparison = []
+
+    for name, clf in models.items():
+        pipeline = Pipeline([
+            ("features", build_features(mode="union", use_stopwords=best_use_stopwords)),
+            ("clf", clf)
+        ])
+        cv_scores = cross_validate(
+            pipeline, df["description"], df["category"],
+            cv=skf, scoring=["accuracy", "f1_macro"]
+        )
+        mean_acc = cv_scores["test_accuracy"].mean() * 100
+        std_acc = cv_scores["test_accuracy"].std() * 100
+        mean_f1 = cv_scores["test_f1_macro"].mean() * 100
+        std_f1 = cv_scores["test_f1_macro"].std() * 100
+
+        print(f"\n▶ Model: {name}")
+        print(f"  5-Fold Accuracy : %{mean_acc:.2f} (±%{std_acc:.2f})")
+        print(f"  5-Fold Macro-F1 : %{mean_f1:.2f} (±%{std_f1:.2f})")
+
+        model_comparison.append({
+            "model": name,
+            "cv_accuracy": round(mean_acc, 2),
+            "cv_macro_f1": round(mean_f1, 2)
+        })
+
+        if mean_f1 >= best_score:
+            best_score = mean_f1
+            best_model = pipeline
+            best_name = name
+
+    print("\n" + "=" * 70)
+    print(f"🏆 Seçilen En İyi Model: {best_name} (5-Fold Macro-F1: %{best_score:.2f})")
+    print("=" * 70)
+
+    # %80/%20 Sabit Bölünme Raporu
+    X_train, X_test, y_train, y_test = train_test_split(
+        df["description"], df["category"], test_size=0.20, random_state=42, stratify=df["category"]
+    )
+    best_model.fit(X_train, y_train)
+    y_best_pred = best_model.predict(X_test)
+    holdout_acc = round(accuracy_score(y_test, y_best_pred) * 100, 2)
+    holdout_f1 = round(f1_score(y_test, y_best_pred, average="macro") * 100, 2)
+
+    print(f"\nSabit %20 Test Seti -> Accuracy: %{holdout_acc}, Macro-F1: %{holdout_f1}")
+    print("\nDetaylı Sınıflandırma Raporu:\n")
+    print(classification_report(y_test, y_best_pred))
+
+    labels = sorted(df["category"].unique())
+    cm = confusion_matrix(y_test, y_best_pred, labels=labels)
+    print("\nKarmaşıklık Matrisi (Confusion Matrix):\n")
+    print(pd.DataFrame(cm, index=labels, columns=labels))
+
+    # Tüm veriyle eğit ve kaydet
+    best_model.fit(df["description"], df["category"])
+    joblib.dump(best_model, "expense_classifier.pkl")
+    print("\n✅ Güncel model 'expense_classifier.pkl' olarak kaydedildi.")
+
+    return {
+        "total_records": len(df),
+        "best_model": best_name,
+        "cv_macro_f1": round(best_score, 2),
+        "holdout_accuracy": holdout_acc,
+        "holdout_macro_f1": holdout_f1,
+        "ablation": ablation_results,
+        "models": model_comparison
+    }
+
+if __name__ == "__main__":
+    run_training_and_evaluation()
