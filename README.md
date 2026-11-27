@@ -1,26 +1,303 @@
-# Bütçe AI Tracker — Dönem Bazlı Finans ve Bütçe Yönetim Uygulaması
+<div align="center">
 
-React, Node.js/Express, PostgreSQL ve Python tabanlı yapay zekâ servisinden oluşan tam yığın (full-stack) kişisel finans, dönem bazlı bütçe takibi ve gider tahmini uygulaması.
+# 💰 Bütçe AI Tracker
 
-## Öne Çıkan Özellikler
+**Yapay Zekâ Destekli Kişisel Bütçe ve Gider Optimizasyon Sistemi**
 
-* **Dönem Bazlı Görünüm (Kasım 2026 / Ekim 2026 / Tümü):** Genel Bakış, Bütçe Yönetimi ve Dönem Tahmini ekranlarında seçilen döneme göre dinamik veri filtreleme.
-* **Aya Özel Bütçe Limitleri:** Her ay ve kategori için ayrı limit tanımlama, harcama oranlarını (`%`) izleme ve limit aşımı / yaklaşma uyarıları.
-* **Gider Tahmini:** Seçili döneme kadar biriken tarihsel verilere dayanarak Doğrusal Regresyon ve Ağırlıklı Hareketli Ortalama (WMA) yaklaşımlarıyla kategori bazlı ve toplam dönem tahmini.
-* **Yapay Zekâ Kategori Önerisi ve Model Güncelleme:** Harcama açıklamasına göre otomatik kategori önerisi ve veritabanındaki kayıtlarla modeli yeniden eğitme (`retrain`) desteği.
+Harcamalarınızı otomatik kategorilendiren, her ay için ayrı bütçe limiti tutan, limit aşımında uyarıp tasarruf önerisi veren ve gelecek ayın giderini tahmin eden tam yığın (full-stack) web uygulaması.
 
-## Mimari
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-Express_5-339933?logo=node.js&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![Python](https://img.shields.io/badge/Python-Flask-3776AB?logo=python&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?logo=scikit-learn&logoColor=white)
 
-* **Frontend:** React (`Vite` / `Axios`)
-* **Backend:** Node.js, Express, `pg` (PostgreSQL bağlantı havuzu)
-* **Veritabanı:** PostgreSQL
-* **AI Servisi:** Python tabanlı kategori sınıflandırma ve tahmin servisi (Port `5001`)
+<img src="docs/images/genel-bakis.png" alt="Genel Bakış ekranı" width="900">
 
-## Yerel Çalıştırma
+</div>
 
-1. **AI Servisi (Port 5001):** İlgili dizinde Python servisini başlatın.
-2. **Backend (Port 5000):**
-   ```bash
-   cd backend
-   npm install
-   node index.js
+---
+
+## 📑 İçindekiler
+
+- [Özellikler](#-özellikler)
+- [Ekran Görüntüleri](#-ekran-görüntüleri)
+- [Mimari](#-mimari)
+- [Teknolojiler](#-teknolojiler)
+- [Proje Yapısı](#-proje-yapısı)
+- [Kurulum](#-kurulum)
+- [API Uç Noktaları](#-api-uç-noktaları)
+- [Yapay Zekâ Modülü](#-yapay-zekâ-modülü)
+- [Testler](#-testler)
+- [Yol Haritası](#-yol-haritası)
+- [Proje Bilgileri](#-proje-bilgileri)
+
+---
+
+## ✨ Özellikler
+
+| | Özellik | Açıklama |
+|---|---|---|
+| 🤖 | **Otomatik kategori önerisi** | Harcama açıklaması yazılırken model 6 kategoriden birini güven oranıyla önerir ve listeyi otomatik seçer. Kullanıcı öneriyi değiştirebilir. |
+| 📅 | **Dönem bazlı görünüm** | Üst çubuktaki dönem seçici (Kasım 2026 · Ekim 2026 · Tümü) tüm ekranları aynı anda günceller. |
+| 🎯 | **Aya özel bütçe limitleri** | Her kategori ve her ay için ayrı limit. Aynı ay için tekrar kayıt yapılırsa limit güncellenir. |
+| 🚨 | **Uyarı ve tasarruf önerisi** | Kullanım %80'e ulaşınca uyarı, limit aşılınca kırmızı bant ve kategoriye özel tasarruf önerisi. |
+| 📈 | **Gider tahmini** | Seçili döneme kadar olan verilerle Doğrusal Regresyon + Ağırlıklı Hareketli Ortalama (WMA) hibrit tahmini. |
+| 🔁 | **Aktif öğrenme** | “Modeli Güncelle” ile kullanıcının onayladığı kayıtlar eğitime eklenir; model servis kapanmadan yenilenir. |
+
+---
+
+## 📸 Ekran Görüntüleri
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/donem-secici.png" alt="Dönem seçici"><br><sub><b>Dönem seçici:</b> Ekim 2026 görünümü</sub></td>
+    <td width="50%"><img src="docs/images/butce-yonetimi.png" alt="Bütçe yönetimi"><br><sub><b>Bütçe yönetimi:</b> kullanım oranına göre sıralı limitler</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/butce-uyari.png" alt="Bütçe uyarısı"><br><sub><b>Limit aşımı:</b> uyarı bandı ve tasarruf önerisi</sub></td>
+    <td width="50%" align="center"><img src="docs/images/kategori-onerisi.png" alt="Kategori önerisi" width="280"><br><sub><b>AI önerisi:</b> kategori, güven oranı ve gecikme</sub></td>
+  </tr>
+</table>
+
+---
+
+## 🏗 Mimari
+
+Sistem birbirinden bağımsız çalışan üç servisten ve bir veritabanından oluşur. Arayüz yalnızca REST API ile konuşur; API veritabanı ile yapay zekâ servisi arasında ağ geçidi görevi görür.
+
+```mermaid
+flowchart LR
+    UI["🖥️ React + Vite<br/>Port 5173"] -- "HTTP / JSON" --> API["⚙️ Node.js / Express<br/>Port 5000"]
+    API -- "parametreli SQL" --> DB[("🗄️ PostgreSQL")]
+    API -- "HTTP / JSON" --> AI["🤖 Python / Flask<br/>Port 5001"]
+    AI --> M["expense_classifier.pkl<br/>expenses_dataset.csv"]
+```
+
+**Örnek akış — kategori önerisi:** Kullanıcı en az 3 karakter yazar → arayüz 450 ms bekleyip `POST /api/predict-category` gönderir → Express başlığı Flask servisine iletir → model kategoriyi ve güven oranını döndürür → Express kategori adını veritabanındaki `id` ile eşleştirir → arayüz kategori listesini otomatik seçer.
+
+---
+
+## 🧰 Teknolojiler
+
+| Katman | Teknoloji | Kullanım amacı |
+|---|---|---|
+| Arayüz | React 19, Vite 8, Axios | Tek sayfa uygulama, API istekleri |
+| Sunucu | Node.js, Express 5, `pg`, `dotenv` | REST API, bağlantı havuzu, gizli yapılandırma |
+| Veritabanı | PostgreSQL | Harcama, kategori ve bütçe verileri |
+| Yapay zekâ | Python, Flask, scikit-learn, pandas, NumPy, joblib | Sınıflandırma, çapraz doğrulama, tahmin, model kaydı |
+
+---
+
+## 📂 Proje Yapısı
+
+```text
+budget-ai-tracker/
+├── ai-service/
+│   ├── app.py                   # Flask: /predict-category, /retrain, /forecast, /health
+│   ├── train_model.py           # Ablation, 5 katlı CV, model seçimi ve kayıt
+│   ├── expenses_dataset.csv     # 298 kayıtlık etiketli veri seti
+│   ├── expense_classifier.pkl   # Eğitilmiş model
+│   └── requirements.txt         # Python bağımlılıkları
+├── backend/
+│   ├── index.js                 # REST uç noktaları, bütçe ve öneri mantığı
+│   ├── db.js                    # PostgreSQL bağlantı havuzu
+│   └── *.http                   # API test istekleri (VS Code REST Client)
+├── database/
+│   └── schema.sql               # Tablolar ve başlangıç kategorileri
+├── docs/images/                 # README görselleri
+└── frontend/
+    └── src/App.jsx              # Arayüz: sekmeler, dönem seçici, formlar
+```
+
+---
+
+## 🚀 Kurulum
+
+### Gereksinimler
+
+- [Node.js](https://nodejs.org/) 20.19 veya üzeri (Vite 8 için)
+- [Python](https://www.python.org/) 3.10 veya üzeri
+- [PostgreSQL](https://www.postgresql.org/) 14 veya üzeri
+
+### 1. Depoyu klonlayın
+
+```bash
+git clone https://github.com/YukselCOBAN/budget-ai-design-project.git
+cd budget-ai-design-project
+```
+
+### 2. Veritabanını hazırlayın
+
+```bash
+createdb -U postgres budget_ai
+psql -U postgres -d budget_ai -f database/schema.sql
+```
+
+> pgAdmin kullanıyorsanız yeni bir veritabanı oluşturup **Query Tool** içinde `database/schema.sql` dosyasını çalıştırabilirsiniz.
+
+### 3. Ortam değişkenlerini ayarlayın
+
+`backend/.env` dosyası oluşturun:
+
+```env
+DB_USER=postgres
+DB_PASSWORD=sifreniz
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=budget_ai
+PORT=5000
+```
+
+> ⚠️ `.env` dosyası `.gitignore` ile depo dışında tutulur; şifrenizi asla commit etmeyin.
+
+### 4. Servisleri başlatın
+
+Her servisi **ayrı bir terminalde**, şu sırayla çalıştırın:
+
+```bash
+# 1) Yapay zekâ servisi  →  http://127.0.0.1:5001
+cd ai-service
+pip install -r requirements.txt
+python app.py
+```
+
+```bash
+# 2) Backend  →  http://localhost:5000
+cd backend
+npm install
+node index.js
+```
+
+```bash
+# 3) Arayüz  →  http://localhost:5173
+cd frontend
+npm install
+npm run dev
+```
+
+Tarayıcıda **http://localhost:5173** adresini açın.
+
+---
+
+## 🔌 API Uç Noktaları
+
+**Backend (Express, port 5000)**
+
+| Yöntem | Uç nokta | Açıklama |
+|---|---|---|
+| `GET` | `/api/health` | Sunucu sağlık kontrolü |
+| `GET` | `/api/categories` | Kategori listesi |
+| `GET` | `/api/transactions` | Tüm harcamalar (kategori adıyla) |
+| `POST` | `/api/transactions` | Yeni harcama; bütçe eşiğine göre `budget_alert` döndürür |
+| `DELETE` | `/api/transactions/:id` | Harcama silme |
+| `POST` | `/api/predict-category` | Kategori önerisi, güven oranı, düşük güven bayrağı, gecikme |
+| `GET` | `/api/budgets?period=YYYY-MM` | Seçili ayın limitleri, harcanan tutar, kullanım %, durum, öneri |
+| `POST` | `/api/budgets` | Kategori + ay için limit ekleme veya güncelleme |
+| `DELETE` | `/api/budgets/:id` | Limit kaldırma |
+| `GET` | `/api/forecast?period=YYYY-MM` | Seçili döneme kadar olan verilerle gelecek ay tahmini |
+| `POST` | `/api/retrain` | Onaylı kayıtlarla modeli yeniden eğitme |
+
+`period` parametresi `YYYY-MM` biçimindedir; `all` verilirse tüm dönemler kullanılır.
+
+<details>
+<summary><b>Örnek istek ve yanıt</b></summary>
+
+```http
+POST /api/predict-category
+Content-Type: application/json
+
+{ "title": "İSKİ Su Faturası" }
+```
+
+```json
+{
+  "title": "İSKİ Su Faturası",
+  "predicted_category": "Fatura & Abonelik",
+  "confidence": 0.9156,
+  "is_low_confidence": false,
+  "inference_time_ms": 7.5,
+  "total_latency_ms": 137,
+  "category_id": 7
+}
+```
+</details>
+
+---
+
+## 🧠 Yapay Zekâ Modülü
+
+### Harcama sınıflandırma
+
+- **Veri seti:** Türkiye'deki banka POS ekstre kalıpları ve günlük ifadelerle derlenmiş **298 etiketli kayıt**, 6 kategori. Gizlilik (KVKK) nedeniyle gerçek ekstre kullanılmamıştır.
+- **Öznitelikler:** Kelime N-gram (1–2) + karakter N-gram (`char_wb`, 3–5) TF-IDF ve isteğe bağlı Türkçe stop-words listesi.
+- **Modeller:** Logistic Regression, Multinomial Naive Bayes, Calibrated Linear SVM.
+- **Değerlendirme:** 5 katlı katmanlı çapraz doğrulama. Her eğitimde en yüksek ortalama Macro-F1'e sahip model otomatik seçilir.
+- **Düşük güven:** Olasılık 0.45'in altındaysa `is_low_confidence = true` döner.
+
+| Model (298 kayıt, 5 katlı CV) | Doğruluk | Macro-F1 |
+|---|---|---|
+| Logistic Regression | %78.52 ± 5.92 | %77.86 ± 6.55 |
+| Multinomial Naive Bayes | %78.53 ± 4.63 | %77.82 ± 5.23 |
+| **Calibrated Linear SVM** | **%78.88 ± 5.48** | **%78.22 ± 6.15** |
+
+Öznitelik karşılaştırmasında karakter N-gram, yalnız kelime N-grama göre Macro-F1'i **%71.55'ten %78.97'ye** çıkarmıştır; Türkçenin eklemeli yapısında karakter düzeyindeki temsil daha başarılıdır. Ortalama çıkarım süresi **8.35 ms**'dir.
+
+### Gider tahmini
+
+Kayıtlar aylara göre toplanır. En az iki ay varsa doğrusal regresyon (genel eğilim) ile ağırlıklı hareketli ortalamanın (son aylara daha fazla ağırlık) ortalaması alınır:
+
+```text
+tahmin = ( LR(n) + WMA ) / 2        WMA = Σ (i+1)·yᵢ / Σ (i+1)
+```
+
+Tek aylık veride tahmin o ayın toplamına eşitlenir. Geçmiş bir dönem seçildiğinde yalnızca o döneme kadar olan veriler kullanılır.
+
+### Aktif öğrenme
+
+<img src="docs/images/model-guncelle.png" alt="Model güncelleme" align="right" width="230">
+
+“Modeli Güncelle” düğmesi veritabanındaki onaylı harcama-kategori çiftlerini temel veri setine ekleyip modeli yeniden eğitir ve sonucu (kayıt sayısı, Macro-F1) gösterir. Modelin tanımadığı kategorilerdeki kayıtlar eğitime alınmaz.
+
+<br clear="right"/>
+
+---
+
+## 🧪 Testler
+
+`backend/` klasöründeki `.http` dosyaları [VS Code REST Client](https://marketplace.visualstudio.com/items?itemName=humao.rest-client) eklentisiyle tek tıkla çalıştırılabilir. Test kayıtları dosyaların sonunda otomatik silinir.
+
+| Dosya | Kapsam |
+|---|---|
+| `test.http` | Temel uç noktalar |
+| `test_ara_rapor3.http` | Aya özel limit güncelleme, %80 ve aşım uyarıları, hatalı girdi (400) |
+| `test_duzeltmeler.http` | Uyarı mesajı ve ayın ilk gününe girilen kaydın doğru aya sayılması |
+
+---
+
+## 🗺 Yol Haritası
+
+- [x] Harcama CRUD ve PostgreSQL entegrasyonu
+- [x] Yapay zekâ ile otomatik kategori önerisi
+- [x] Dönem bazlı filtreleme ve aya özel bütçe limitleri
+- [x] Bütçe uyarıları ve tasarruf önerileri
+- [x] Gider tahmini (LR + WMA)
+- [x] Aktif öğrenme ile model güncelleme
+- [ ] Kullanıcı hesabı ve kimlik doğrulama (JWT)
+- [ ] Düşük güvenli önerilerde kullanıcıya seçim bırakma
+- [ ] Harcama formuna tarih alanı ve veritabanından dinamik dönem listesi
+- [ ] Tahmin isabetinin ölçülmesi (MAE / MAPE)
+- [ ] Otomatik testler (Jest, pytest)
+
+---
+
+## 🎓 Proje Bilgileri
+
+Bu proje, **Sakarya Üniversitesi Bilgisayar Mühendisliği Bölümü — BSM 401 Bilgisayar Mühendisliği Tasarımı** dersi kapsamında geliştirilmektedir.
+
+| | |
+|---|---|
+| **Geliştirici** | Yüksel ÇOBAN |
+| **Danışman** | Prof. Dr. Cemil ÖZ |
+| **Dönem** | 2026–2027 Güz |
