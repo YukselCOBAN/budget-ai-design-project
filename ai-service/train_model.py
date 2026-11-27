@@ -32,10 +32,16 @@ def run_training_and_evaluation(csv_path="expenses_dataset.csv", extra_records=N
     df = pd.read_csv(csv_path)
 
     # Aktif öğrenme (retrain) ile yeni doğrulanmış kayıtlar geldiyse birleştir
+    skipped_records = 0
     if extra_records:
         extra_df = pd.DataFrame(extra_records)
         if not extra_df.empty and {"description", "category"}.issubset(extra_df.columns):
-            df = pd.concat([df, extra_df[["description", "category"]]], ignore_index=True)
+            # Yalnızca modelin tanıdığı 6 kategorideki kayıtlar eğitime alınır;
+            # eski/ek kategoriler (ör. "Eğlence & Sosyal") eğitimi bozmasın diye atlanır.
+            known = set(df["category"].unique())
+            mask = extra_df["category"].isin(known)
+            skipped_records = int((~mask).sum())
+            df = pd.concat([df, extra_df.loc[mask, ["description", "category"]]], ignore_index=True)
             df.drop_duplicates(subset=["description", "category"], inplace=True)
 
     print(f"Toplam kayıt sayısı: {len(df)}")
@@ -164,6 +170,7 @@ def run_training_and_evaluation(csv_path="expenses_dataset.csv", extra_records=N
 
     return {
         "total_records": len(df),
+        "skipped_records": skipped_records,
         "best_model": best_name,
         "cv_macro_f1": round(best_score, 2),
         "holdout_accuracy": holdout_acc,

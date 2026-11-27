@@ -1,0 +1,53 @@
+### =====================================================================
+### Düzeltme kontrolleri: (A) uyarı mesajı eki, (B) tarih kayması
+### Aralık 2026 kullanılır; en sonda temizlik vardır.
+### Kategori: 10 = Giyim & Alışveriş
+### =====================================================================
+@base = http://localhost:5000/api
+@cat = 10
+
+### 1) Aralık için 1000 TL limit
+# @name b
+POST {{base}}/budgets
+Content-Type: application/json
+
+{ "category_id": {{cat}}, "monthly_limit": 1000, "period": "2026-12" }
+
+### =====================================================================
+### (A) MESAJ: 900 TL harcama -> %90
+### Beklenen message:
+###   "Uyarı: Giyim & Alışveriş bütçenizde kullanım oranı %90 oldu (900.00 / 1000 TL)."
+### ("%90'ına ulaştınız" gibi ekli bir ifade OLMAMALI)
+### =====================================================================
+# @name t1
+POST {{base}}/transactions
+Content-Type: application/json
+
+{ "title": "Test kaban", "amount": 900, "category_id": {{cat}}, "transaction_date": "2026-12-10" }
+
+### =====================================================================
+### (B) TARİH: ayın 1'ine 50 TL harcama
+### Bu kayıt UTC'de "2026-11-30T21:00:00Z" olarak görünür (beklenen, normal).
+### =====================================================================
+# @name t2
+POST {{base}}/transactions
+Content-Type: application/json
+
+{ "title": "Test çorap", "amount": 50, "category_id": {{cat}}, "transaction_date": "2026-12-01" }
+
+### (B) KONTROL: tahmin servisi bu kaydı hangi aya saydı?
+### "historical_monthly" içinde beklenen:
+###   { "period": "2026-12", "total": 950 }   -> 900 + 50 birlikte Aralık'ta = DÜZELMİŞ
+### Hatalı olsaydı Aralık 900 olurdu ve 50 TL Kasım toplamına eklenirdi.
+GET {{base}}/forecast?period=2026-12
+
+### =====================================================================
+### TEMİZLİK (üçü de 200 dönmeli)
+### =====================================================================
+DELETE {{base}}/transactions/{{t1.response.body.transaction.id}}
+
+###
+DELETE {{base}}/transactions/{{t2.response.body.transaction.id}}
+
+###
+DELETE {{base}}/budgets/{{b.response.body.budget.id}}

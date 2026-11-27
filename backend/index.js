@@ -169,7 +169,7 @@ app.post("/api/transactions", async (req, res) => {
         budget_alert = {
           status: "warning",
           usage_percent: usagePercent,
-          message: `Uyarı: ${category_name} bütçe limitinizin %${usagePercent}'ine ulaştınız (${spentNum.toFixed(2)} / ${limitNum} TL).`,
+          message: `Uyarı: ${category_name} bütçenizde kullanım oranı %${usagePercent} oldu (${spentNum.toFixed(2)} / ${limitNum} TL).`,
           suggestion: generateSavingsTip(
             category_name,
             spentNum,
@@ -466,7 +466,7 @@ app.get("/api/forecast", async (req, res) => {
     const parsedPeriod = parsePeriodParam(req.query.period, null, null);
 
     let txQuery = `
-      SELECT t.amount, t.transaction_date, c.name AS category_name
+      SELECT t.amount, TO_CHAR(t.transaction_date, 'YYYY-MM-DD') AS transaction_date, c.name AS category_name
       FROM transactions t
       LEFT JOIN categories c ON t.category_id = c.id
     `;

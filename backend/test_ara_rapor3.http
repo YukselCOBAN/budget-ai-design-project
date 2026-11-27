@@ -1,0 +1,94 @@
+### =====================================================================
+### 3. Ara Rapor - T-6, T-7, T-8 testleri
+### Testler Aralık 2026 (2026-12) ayında yapılır; o ayda başka kayıt
+### olmadığı için sonuçlar mevcut verini etkilemez. En sonda temizlik var.
+###
+### ADIM 0: Önce kategorileri listele ve "Giyim & Alışveriş" kategorisinin
+### id değerini aşağıdaki @cat satırına yaz (örnek: 5).
+### =====================================================================
+@base = http://localhost:5000/api
+@cat = 5
+
+### 0) Kategoriler
+GET {{base}}/categories
+
+### =====================================================================
+### T-6: Aynı kategori + aynı ay için ikinci limit kaydı -> güncellenmeli
+### =====================================================================
+
+### T-6a) İlk limit: 1000 TL  (beklenen: 201)
+# @name b1
+POST {{base}}/budgets
+Content-Type: application/json
+
+{ "category_id": {{cat}}, "monthly_limit": 1000, "period": "2026-12" }
+
+### T-6b) Aynı ay, yeni limit: 1500 TL  (beklenen: 201, AYNI id)
+# @name b2
+POST {{base}}/budgets
+Content-Type: application/json
+
+{ "category_id": {{cat}}, "monthly_limit": 1500, "period": "2026-12" }
+
+### T-6c) Kontrol (beklenen: bu kategori için TEK satır, monthly_limit = 1500)
+GET {{base}}/budgets?period=2026-12
+
+### Limiti T-7 için tekrar 1000 TL yap
+POST {{base}}/budgets
+Content-Type: application/json
+
+{ "category_id": {{cat}}, "monthly_limit": 1000, "period": "2026-12" }
+
+### =====================================================================
+### T-7: Harcama sonrası uyarı (limit 1000 TL)
+### =====================================================================
+
+### T-7a) 850 TL harcama -> %85  (beklenen: 201, budget_alert.status = "warning")
+# @name t1
+POST {{base}}/transactions
+Content-Type: application/json
+
+{ "title": "Test mont alışverişi", "amount": 850, "category_id": {{cat}}, "transaction_date": "2026-12-05" }
+
+### T-7b) +300 TL -> toplam 1150 TL, %115  (beklenen: 201, budget_alert.status = "exceeded")
+# @name t2
+POST {{base}}/transactions
+Content-Type: application/json
+
+{ "title": "Test ayakkabı alışverişi", "amount": 300, "category_id": {{cat}}, "transaction_date": "2026-12-06" }
+
+### =====================================================================
+### T-8: Hatalı girdiler -> 400
+### =====================================================================
+
+### T-8a) Tutar 0  (beklenen: 400 "Harcama tutarı 0'dan büyük ...")
+POST {{base}}/transactions
+Content-Type: application/json
+
+{ "title": "Hatalı tutar", "amount": 0, "category_id": {{cat}} }
+
+### T-8b) Boş başlık  (beklenen: 400 "Harcama başlığı zorunludur.")
+POST {{base}}/transactions
+Content-Type: application/json
+
+{ "title": "   ", "amount": 100, "category_id": {{cat}} }
+
+### T-8c) Negatif limit  (beklenen: 400 "Aylık bütçe limiti 0'dan büyük olmalıdır.")
+POST {{base}}/budgets
+Content-Type: application/json
+
+{ "category_id": {{cat}}, "monthly_limit": -5, "period": "2026-12" }
+
+### =====================================================================
+### TEMİZLİK: test kayıtlarını sil (her biri 200 dönmeli)
+### =====================================================================
+DELETE {{base}}/transactions/{{t1.response.body.transaction.id}}
+
+###
+DELETE {{base}}/transactions/{{t2.response.body.transaction.id}}
+
+###
+DELETE {{base}}/budgets/{{b2.response.body.budget.id}}
+
+###
+DELETE http://localhost:5000/api/transactions/20
