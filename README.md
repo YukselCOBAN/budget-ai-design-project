@@ -1,6 +1,6 @@
 <div align="center">
 
-# 💰 Bütçe AI Tracker
+# Kese
 
 **Yapay Zekâ Destekli Kişisel Bütçe ve Gider Optimizasyon Sistemi**
 
@@ -19,36 +19,36 @@ Harcamalarınızı otomatik kategorilendiren, her ay için ayrı bütçe limiti 
 
 ---
 
-## 📑 İçindekiler
+## İçindekiler
 
-- [Özellikler](#-özellikler)
-- [Ekran Görüntüleri](#-ekran-görüntüleri)
-- [Mimari](#-mimari)
-- [Teknolojiler](#-teknolojiler)
-- [Proje Yapısı](#-proje-yapısı)
-- [Kurulum](#-kurulum)
-- [API Uç Noktaları](#-api-uç-noktaları)
-- [Yapay Zekâ Modülü](#-yapay-zekâ-modülü)
-- [Testler](#-testler)
-- [Yol Haritası](#-yol-haritası)
-- [Proje Bilgileri](#-proje-bilgileri)
-
----
-
-## ✨ Özellikler
-
-| | Özellik | Açıklama |
-|---|---|---|
-| 🤖 | **Otomatik kategori önerisi** | Harcama açıklaması yazılırken model 6 kategoriden birini güven oranıyla önerir ve listeyi otomatik seçer. Kullanıcı öneriyi değiştirebilir. |
-| 📅 | **Dönem bazlı görünüm** | Üst çubuktaki dönem seçici (Kasım 2026 · Ekim 2026 · Tümü) tüm ekranları aynı anda günceller. |
-| 🎯 | **Aya özel bütçe limitleri** | Her kategori ve her ay için ayrı limit. Aynı ay için tekrar kayıt yapılırsa limit güncellenir. |
-| 🚨 | **Uyarı ve tasarruf önerisi** | Kullanım %80'e ulaşınca uyarı, limit aşılınca kırmızı bant ve kategoriye özel tasarruf önerisi. |
-| 📈 | **Gider tahmini** | Seçili döneme kadar olan verilerle Doğrusal Regresyon + Ağırlıklı Hareketli Ortalama (WMA) hibrit tahmini. |
-| 🔁 | **Aktif öğrenme** | “Modeli Güncelle” ile kullanıcının onayladığı kayıtlar eğitime eklenir; model servis kapanmadan yenilenir. |
+- [Özellikler](#özellikler)
+- [Ekran Görüntüleri](#ekran-görüntüleri)
+- [Mimari](#mimari)
+- [Teknolojiler](#teknolojiler)
+- [Proje Yapısı](#proje-yapısı)
+- [Kurulum](#kurulum)
+- [API Uç Noktaları](#api-uç-noktaları)
+- [Yapay Zekâ Modülü](#yapay-zekâ-modülü)
+- [Testler](#testler)
+- [Yol Haritası](#yol-haritası)
+- [Proje Bilgileri](#proje-bilgileri)
 
 ---
 
-## 📸 Ekran Görüntüleri
+## Özellikler
+
+| Özellik | Açıklama |
+|---|---|
+| **Otomatik kategori önerisi** | Harcama açıklaması yazılırken model 6 kategoriden birini güven oranıyla önerir ve listeyi otomatik seçer. Model emin değilse seçimi kullanıcıya bırakır. |
+| **Dönem bazlı görünüm** | Dönem seçici, veritabanında harcaması veya bütçesi olan ayları otomatik listeler ve tüm ekranları aynı anda günceller. |
+| **Aya özel bütçe limitleri** | Her kategori ve her ay için ayrı limit. Aynı ay için tekrar kayıt yapılırsa limit güncellenir. |
+| **Uyarı ve tasarruf önerisi** | Kullanım %80'e ulaşınca uyarı, limit aşılınca kırmızı bant ve kategoriye özel tasarruf önerisi. |
+| **Gider tahmini** | Seçili döneme kadar olan verilerle Doğrusal Regresyon + Ağırlıklı Hareketli Ortalama (WMA) hibrit tahmini. |
+| **Aktif öğrenme** | “Modeli Güncelle” ile kullanıcının onayladığı kayıtlar eğitime eklenir; model servis kapanmadan yenilenir. |
+
+---
+
+## Ekran Görüntüleri
 
 <table>
   <tr>
@@ -56,22 +56,22 @@ Harcamalarınızı otomatik kategorilendiren, her ay için ayrı bütçe limiti 
     <td width="50%"><img src="docs/images/butce-yonetimi.png" alt="Bütçe yönetimi"><br><sub><b>Bütçe yönetimi:</b> kullanım oranına göre sıralı limitler</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/butce-uyari.png" alt="Bütçe uyarısı"><br><sub><b>Limit aşımı:</b> uyarı bandı ve tasarruf önerisi</sub></td>
-    <td width="50%" align="center"><img src="docs/images/kategori-onerisi.png" alt="Kategori önerisi" width="280"><br><sub><b>AI önerisi:</b> kategori, güven oranı ve gecikme</sub></td>
+    <td width="50%"><img src="docs/images/butce-uyari.png" alt="Bütçe uyarısı"><br><sub><b>Limit aşımı:</b> durum etiketi ve tasarruf önerisi</sub></td>
+    <td width="50%" align="center"><img src="docs/images/kategori-onerisi.png" alt="Kategori önerisi" width="280"><br><sub><b>Kategori önerisi:</b> önerilen kategori ve güven oranı</sub></td>
   </tr>
 </table>
 
 ---
 
-## 🏗 Mimari
+## Mimari
 
 Sistem birbirinden bağımsız çalışan üç servisten ve bir veritabanından oluşur. Arayüz yalnızca REST API ile konuşur; API veritabanı ile yapay zekâ servisi arasında ağ geçidi görevi görür.
 
 ```mermaid
 flowchart LR
-    UI["🖥️ React + Vite<br/>Port 5173"] -- "HTTP / JSON" --> API["⚙️ Node.js / Express<br/>Port 5000"]
-    API -- "parametreli SQL" --> DB[("🗄️ PostgreSQL")]
-    API -- "HTTP / JSON" --> AI["🤖 Python / Flask<br/>Port 5001"]
+    UI["React + Vite<br/>Port 5173"] -- "HTTP / JSON" --> API["Node.js / Express<br/>Port 5000"]
+    API -- "parametreli SQL" --> DB[("PostgreSQL")]
+    API -- "HTTP / JSON" --> AI["Python / Flask<br/>Port 5001"]
     AI --> M["expense_classifier.pkl<br/>expenses_dataset.csv"]
 ```
 
@@ -79,7 +79,7 @@ flowchart LR
 
 ---
 
-## 🧰 Teknolojiler
+## Teknolojiler
 
 | Katman | Teknoloji | Kullanım amacı |
 |---|---|---|
@@ -90,13 +90,14 @@ flowchart LR
 
 ---
 
-## 📂 Proje Yapısı
+## Proje Yapısı
 
 ```text
 budget-ai-tracker/
 ├── ai-service/
 │   ├── app.py                   # Flask: /predict-category, /retrain, /forecast, /health
-│   ├── train_model.py           # Ablation, 5 katlı CV, model seçimi ve kayıt
+│   ├── train_model.py           # Ablation, 5 katlı CV, 12 aday arasından model seçimi
+│   ├── text_utils.py            # Türkçeye uygun küçük harf dönüşümü
 │   ├── expenses_dataset.csv     # 298 kayıtlık etiketli veri seti
 │   ├── expense_classifier.pkl   # Eğitilmiş model
 │   └── requirements.txt         # Python bağımlılıkları
@@ -113,7 +114,7 @@ budget-ai-tracker/
 
 ---
 
-## 🚀 Kurulum
+## Kurulum
 
 ### Gereksinimler
 
@@ -148,9 +149,12 @@ DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=budget_ai
 PORT=5000
+# İsteğe bağlı: AI_SERVICE_URL=http://127.0.0.1:5001
 ```
 
-> ⚠️ `.env` dosyası `.gitignore` ile depo dışında tutulur; şifrenizi asla commit etmeyin.
+> Örnek dosya: `backend/.env.example`
+
+> **Uyarı:** `.env` dosyası `.gitignore` ile depo dışında tutulur; şifrenizi asla commit etmeyin.
 
 ### 4. Servisleri başlatın
 
@@ -181,7 +185,7 @@ Tarayıcıda **http://localhost:5173** adresini açın.
 
 ---
 
-## 🔌 API Uç Noktaları
+## API Uç Noktaları
 
 **Backend (Express, port 5000)**
 
@@ -189,6 +193,7 @@ Tarayıcıda **http://localhost:5173** adresini açın.
 |---|---|---|
 | `GET` | `/api/health` | Sunucu sağlık kontrolü |
 | `GET` | `/api/categories` | Kategori listesi |
+| `GET` | `/api/periods` | Harcaması veya bütçesi olan aylar (yeniden eskiye) |
 | `GET` | `/api/transactions` | Tüm harcamalar (kategori adıyla) |
 | `POST` | `/api/transactions` | Yeni harcama; bütçe eşiğine göre `budget_alert` döndürür |
 | `DELETE` | `/api/transactions/:id` | Harcama silme |
@@ -226,23 +231,24 @@ Content-Type: application/json
 
 ---
 
-## 🧠 Yapay Zekâ Modülü
+## Yapay Zekâ Modülü
 
 ### Harcama sınıflandırma
 
 - **Veri seti:** Türkiye'deki banka POS ekstre kalıpları ve günlük ifadelerle derlenmiş **298 etiketli kayıt**, 6 kategori. Gizlilik (KVKK) nedeniyle gerçek ekstre kullanılmamıştır.
-- **Öznitelikler:** Kelime N-gram (1–2) + karakter N-gram (`char_wb`, 3–5) TF-IDF ve isteğe bağlı Türkçe stop-words listesi.
+- **Öznitelikler:** Kelime N-gram (1–2) ve karakter N-gram (`char_wb`, 3–5) TF-IDF, isteğe bağlı Türkçe stop-words listesi. Metin önce Türkçeye uygun biçimde küçük harfe çevrilir (`MİGROS` → `migros`).
 - **Modeller:** Logistic Regression, Multinomial Naive Bayes, Calibrated Linear SVM.
-- **Değerlendirme:** 5 katlı katmanlı çapraz doğrulama. Her eğitimde en yüksek ortalama Macro-F1'e sahip model otomatik seçilir.
+- **Değerlendirme:** 5 katlı katmanlı çapraz doğrulama. 4 öznitelik yapılandırması × 3 model = 12 aday denenir; en yüksek ortalama Macro-F1'e sahip birleşim her eğitimde otomatik seçilir.
 - **Düşük güven:** Olasılık 0.45'in altındaysa `is_low_confidence = true` döner.
 
-| Model (298 kayıt, 5 katlı CV) | Doğruluk | Macro-F1 |
+| Öznitelik + model (298 kayıt, 5 katlı CV) | Doğruluk | Macro-F1 |
 |---|---|---|
-| Logistic Regression | %78.52 ± 5.92 | %77.86 ± 6.55 |
-| Multinomial Naive Bayes | %78.53 ± 4.63 | %77.82 ± 5.23 |
-| **Calibrated Linear SVM** | **%78.88 ± 5.48** | **%78.22 ± 6.15** |
+| Kelime N-gram + Logistic Regression | %75.52 ± 6.66 | %75.48 ± 6.77 |
+| Karakter N-gram + Multinomial Naive Bayes | %80.86 ± 5.16 | %80.32 ± 5.62 |
+| Birleşik + stop-words + Logistic Regression | %79.85 ± 5.73 | %79.46 ± 6.10 |
+| **Birleşik + stop-words + Calibrated Linear SVM** | **%81.20 ± 6.21** | **%80.75 ± 6.70** |
 
-Öznitelik karşılaştırmasında karakter N-gram, yalnız kelime N-grama göre Macro-F1'i **%71.55'ten %78.97'ye** çıkarmıştır; Türkçenin eklemeli yapısında karakter düzeyindeki temsil daha başarılıdır. Ortalama çıkarım süresi **8.35 ms**'dir.
+Türkçeye uygun küçük harf dönüşümü, en iyi Macro-F1 değerini %78.22'den **%80.75'e** çıkarmıştır. Karakter N-gram, Türkçenin eklemeli yapısında kelime N-grama göre daha başarılıdır. Ortalama çıkarım süresi **8.35 ms**'dir.
 
 ### Gider tahmini
 
@@ -264,7 +270,7 @@ Tek aylık veride tahmin o ayın toplamına eşitlenir. Geçmiş bir dönem seç
 
 ---
 
-## 🧪 Testler
+## Testler
 
 `backend/` klasöründeki `.http` dosyaları [VS Code REST Client](https://marketplace.visualstudio.com/items?itemName=humao.rest-client) eklentisiyle tek tıkla çalıştırılabilir. Test kayıtları dosyaların sonunda otomatik silinir.
 
@@ -276,7 +282,7 @@ Tek aylık veride tahmin o ayın toplamına eşitlenir. Geçmiş bir dönem seç
 
 ---
 
-## 🗺 Yol Haritası
+## Yol Haritası
 
 - [x] Harcama CRUD ve PostgreSQL entegrasyonu
 - [x] Yapay zekâ ile otomatik kategori önerisi
@@ -285,14 +291,15 @@ Tek aylık veride tahmin o ayın toplamına eşitlenir. Geçmiş bir dönem seç
 - [x] Gider tahmini (LR + WMA)
 - [x] Aktif öğrenme ile model güncelleme
 - [ ] Kullanıcı hesabı ve kimlik doğrulama (JWT)
-- [ ] Düşük güvenli önerilerde kullanıcıya seçim bırakma
-- [ ] Harcama formuna tarih alanı ve veritabanından dinamik dönem listesi
+- [x] Düşük güvenli önerilerde kullanıcıya seçim bırakma
+- [x] Harcama formuna tarih alanı ve veritabanından dinamik dönem listesi
+- [x] Türkçeye uygun metin ön işleme ve 12 aday arasından otomatik model seçimi
 - [ ] Tahmin isabetinin ölçülmesi (MAE / MAPE)
 - [ ] Otomatik testler (Jest, pytest)
 
 ---
 
-## 🎓 Proje Bilgileri
+## Proje Bilgileri
 
 Bu proje, **Sakarya Üniversitesi Bilgisayar Mühendisliği Bölümü — BSM 401 Bilgisayar Mühendisliği Tasarımı** dersi kapsamında geliştirilmektedir.
 

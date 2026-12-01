@@ -1,3 +1,4 @@
+import os
 import time
 from collections import defaultdict
 from datetime import datetime
@@ -157,4 +158,5 @@ def forecast():
     })
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5001, debug=True)
+    # Geliştirme sırasında FLASK_DEBUG=1 ile hata ayıklama kipi açılabilir
+    app.run(host="127.0.0.1", port=5001, debug=os.environ.get("FLASK_DEBUG") == "1")

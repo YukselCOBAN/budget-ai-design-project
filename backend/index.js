@@ -6,6 +6,25 @@ require("dotenv").config();
 const pool = require("./db");
 const app = express();
 
+// Yapay zekâ servisinin adresi .env üzerinden değiştirilebilir
+const AI_SERVICE_URL = process.env.AI_SERVICE_URL || "http://127.0.0.1:5001";
+
+const TR_MONTHS = [
+  "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+  "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
+];
+
+// "2026-12-05" biçimindeki tarihi yerel saatle öğlen 12:00 olarak yorumlar.
+// Böylece saat dilimi dönüşümünde tarih bir gün kaymaz.
+function parseDateInput(value) {
+  if (!value) return new Date();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value).trim());
+  if (m) {
+    return new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10), 12, 0, 0);
+  }
+  return new Date(value);
+}
+
 app.use(cors());
 app.use(express.json());
 
@@ -33,40 +52,40 @@ function generateSavingsTip(categoryName, spent, limit, status) {
     "Yeme & İçme":
       status === "exceeded"
         ? `Dışarıda yeme-içme limitinizi ${overAmount} TL aştınız. Haftalık kahve ve restoran harcamalarını %20 azaltarak gelecek ay ortalama ${(spent * 0.2).toFixed(0)} TL tasarruf edebilirsiniz.`
-        : "Yeme & İçme bütçenizin %80'ine ulaştınız. Ay sonuna kadar ev yapımı öğünlere ağırlık vermeniz önerilir.",
+        : "Yeme & İçme bütçenizde %80 uyarı eşiğine ulaştınız. Ay sonuna kadar ev yapımı öğünlere ağırlık vermeniz önerilir.",
     "Market & Mutfak":
       status === "exceeded"
         ? `Market bütçeniz ${overAmount} TL aşıldı. Alışveriş öncesi liste hazırlamak ve indirimli temel ürünleri tercih etmek harcamayı %15 düşürebilir.`
-        : "Market bütçenizin %80'ini kullandınız. Toplu veya plansız market alışverişlerinden kaçınmanız önerilir.",
+        : "Market bütçenizde %80 uyarı eşiğine ulaştınız. Toplu veya plansız market alışverişlerinden kaçınmanız önerilir.",
     "Giyim & Alışveriş":
       status === "exceeded"
         ? `Giyim & Alışveriş limitinizi ${overAmount} TL aştınız. Zorunlu olmayan alışverişler için 48 saat bekleme kuralı uygulamanız önerilir.`
-        : "Giyim & Alışveriş limitinizin %80'ine ulaştınız. Kampanya dönemi dışı harcamaları ertelemeniz faydalı olur.",
+        : "Giyim & Alışveriş bütçenizde %80 uyarı eşiğine ulaştınız. Kampanya dönemi dışı harcamaları ertelemeniz faydalı olur.",
     "Fatura & Abonelik":
       status === "exceeded"
         ? `Fatura & Abonelik giderleri limiti ${overAmount} TL aştı. Kullanılmayan dijital abonelikleri iptal ederek sabit giderleri düşürebilirsiniz.`
-        : "Fatura & Abonelik bütçenizin %80'ine yaklaştınız. Enerji tüketimini ve otomatik yenilenen abonelikleri gözden geçirin.",
+        : "Fatura & Abonelik bütçenizde %80 uyarı eşiğine ulaştınız. Enerji tüketimini ve otomatik yenilenen abonelikleri gözden geçirin.",
     Ulaşım:
       status === "exceeded"
         ? `Ulaşım bütçeniz ${overAmount} TL aşıldı. Kısa mesafelerde toplu taşıma veya abonman kart kullanımı maliyetinizi azaltabilir.`
-        : "Ulaşım limitinizin %80'ine ulaştınız. Taksi/yakıt yerine toplu taşıma ağırlıklı planlama yapabilirsiniz.",
+        : "Ulaşım bütçenizde %80 uyarı eşiğine ulaştınız. Taksi/yakıt yerine toplu taşıma ağırlıklı planlama yapabilirsiniz.",
     "Kişisel Bakım & Sağlık":
       status === "exceeded"
         ? `Kişisel Bakım & Sağlık bütçeniz ${overAmount} TL aşıldı. Kozmetik/bakım alışverişlerini aylık periyotlarla sınırlandırmanız önerilir.`
-        : "Kişisel Bakım & Sağlık bütçenizin %80'ini kullandınız.",
+        : "Kişisel Bakım & Sağlık bütçenizde %80 uyarı eşiğine ulaştınız. Zorunlu olmayan bakım alışverişlerini ay sonuna ertelemeniz önerilir.",
   };
 
   return (
     tips[categoryName] ||
     (status === "exceeded"
       ? `${categoryName} kategorisinde bütçenizi ${overAmount} TL aştınız. Bu kategorideki harcamaları ay sonuna kadar durdurmanız önerilir.`
-      : `${categoryName} kategorisinde bütçe limitinizin %80'ine ulaştınız.`)
+      : `${categoryName} bütçenizde %80 uyarı eşiğine ulaştınız.`)
   );
 }
 
 // 1. Sağlık Kontrolü
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", message: "Bütçe AI Backend Sunucusu Çalışıyor!" });
+  res.json({ status: "ok", message: "Kese Backend Sunucusu Çalışıyor!" });
 });
 
 // 2. Tüm Kategorileri Getir (GET)
@@ -119,7 +138,12 @@ app.post("/api/transactions", async (req, res) => {
       return res.status(400).json({ error: "Kategori seçimi zorunludur." });
     }
 
-    const txDate = transaction_date ? new Date(transaction_date) : new Date();
+    const txDate = parseDateInput(transaction_date);
+    if (isNaN(txDate.getTime())) {
+      return res
+        .status(400)
+        .json({ error: "Geçerli bir tarih giriniz (YYYY-AA-GG)." });
+    }
 
     const newTransaction = await pool.query(
       `INSERT INTO transactions (title, amount, category_id, transaction_date) 
@@ -202,7 +226,7 @@ app.post("/api/predict-category", async (req, res) => {
 
     const startTotal = Date.now();
     const aiResponse = await axios.post(
-      "http://127.0.0.1:5001/predict-category",
+      `${AI_SERVICE_URL}/predict-category`,
       { title: title.trim() },
     );
 
@@ -259,6 +283,39 @@ app.delete("/api/transactions/:id", async (req, res) => {
   } catch (error) {
     console.error("Silme hatası:", error.message);
     res.status(500).json({ error: "Sunucu hatası oluştu." });
+  }
+});
+
+// Dönem listesi: harcama veya bütçe bulunan aylar + içinde bulunulan ay (yeniden eskiye)
+app.get("/api/periods", async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT p.period, COALESCE(t.cnt, 0)::int AS transaction_count
+      FROM (
+        SELECT TO_CHAR(transaction_date, 'YYYY-MM') AS period FROM transactions
+        UNION
+        SELECT year::text || '-' || LPAD(month::text, 2, '0') FROM budgets
+        UNION
+        SELECT TO_CHAR(NOW(), 'YYYY-MM')
+      ) p
+      LEFT JOIN (
+        SELECT TO_CHAR(transaction_date, 'YYYY-MM') AS period, COUNT(*) AS cnt
+        FROM transactions GROUP BY 1
+      ) t ON t.period = p.period
+      ORDER BY p.period DESC
+    `);
+    const periods = result.rows.map((r) => {
+      const [y, m] = r.period.split("-");
+      return {
+        id: r.period,
+        label: `${TR_MONTHS[parseInt(m, 10) - 1]} ${y}`,
+        transaction_count: r.transaction_count,
+      };
+    });
+    res.json(periods);
+  } catch (err) {
+    console.error("Dönem listesi hatası:", err.message);
+    res.status(500).json({ error: "Dönem listesi alınırken hata oluştu." });
   }
 });
 
@@ -446,7 +503,7 @@ app.post("/api/retrain", async (req, res) => {
       WHERE LOWER(c.name) != 'diğer'
     `);
 
-    const aiResponse = await axios.post("http://127.0.0.1:5001/retrain", {
+    const aiResponse = await axios.post(`${AI_SERVICE_URL}/retrain`, {
       records: dbRecords.rows,
     });
 
@@ -484,7 +541,7 @@ app.get("/api/forecast", async (req, res) => {
 
     const txResult = await pool.query(txQuery, params);
 
-    const aiResponse = await axios.post("http://127.0.0.1:5001/forecast", {
+    const aiResponse = await axios.post(`${AI_SERVICE_URL}/forecast`, {
       transactions: txResult.rows,
     });
 
@@ -499,6 +556,13 @@ app.get("/api/forecast", async (req, res) => {
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
+app.listen(PORT, (err) => {
+  // Express 5, port hatasını (ör. port başka bir program tarafından kullanılıyorsa)
+  // bu fonksiyona iletir; hata varsa açıkça yazıp kapanıyoruz.
+  if (err) {
+    console.error(`Sunucu başlatılamadı: ${err.message}`);
+    console.error(`${PORT} portu başka bir program tarafından kullanılıyor olabilir.`);
+    process.exit(1);
+  }
   console.log(`Sunucu ${PORT} portunda aktif!`);
 });
