@@ -4,6 +4,15 @@ const cors = require("cors");
 require("dotenv").config();
 
 const pool = require("./db");
+const {
+  hashPassword,
+  verifyPassword,
+  signToken,
+  requireAuth,
+  isLoginBlocked,
+  recordFailedLogin,
+  clearFailedLogins,
+} = require("./auth");
 const app = express();
 
 // Yapay zekâ servisinin adresi .env üzerinden değiştirilebilir
@@ -88,6 +97,107 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok", message: "Kese Backend Sunucusu Çalışıyor!" });
 });
 
+// ---------------------------------------------------------------------
+// Kimlik doğrulama: kayıt, giriş ve oturumdaki kullanıcı
+// ---------------------------------------------------------------------
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email });
+
+app.post("/api/auth/register", async (req, res) => {
+  try {
+    const name = String(req.body.name || "").trim();
+    const email = String(req.body.email || "").trim().toLowerCase();
+    const password = String(req.body.password || "");
+
+    if (name.length < 2 || name.length > 80) {
+      return res.status(400).json({ error: "Ad soyad 2 ile 80 karakter arasında olmalıdır." });
+    }
+    if (!EMAIL_RE.test(email) || email.length > 120) {
+      return res.status(400).json({ error: "Geçerli bir e-posta adresi giriniz." });
+    }
+    if (password.length < 8 || password.length > 128) {
+      return res.status(400).json({ error: "Şifre en az 8 karakter olmalıdır." });
+    }
+    if (!/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(password) || !/\d/.test(password)) {
+      return res.status(400).json({ error: "Şifre en az bir harf ve bir rakam içermelidir." });
+    }
+
+    const exists = await pool.query("SELECT 1 FROM users WHERE email = $1", [email]);
+    if (exists.rows.length > 0) {
+      return res.status(409).json({ error: "Bu e-posta adresiyle zaten bir hesap var." });
+    }
+
+    const passwordHash = await hashPassword(password);
+    const result = await pool.query(
+      "INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3) RETURNING id, name, email",
+      [name, email, passwordHash],
+    );
+    const user = result.rows[0];
+    res.status(201).json({
+      token: signToken({ sub: String(user.id), name: user.name, email: user.email }),
+      user: publicUser(user),
+    });
+  } catch (err) {
+    console.error("Kayıt hatası:", err.message);
+    res.status(500).json({ error: "Hesap oluşturulurken sunucu hatası oluştu." });
+  }
+});
+
+app.post("/api/auth/login", async (req, res) => {
+  try {
+    const email = String(req.body.email || "").trim().toLowerCase();
+    const password = String(req.body.password || "");
+
+    if (isLoginBlocked(req.ip, email)) {
+      return res.status(429).json({
+        error: "Çok sayıda hatalı deneme yapıldı. Lütfen 15 dakika sonra tekrar deneyin.",
+      });
+    }
+
+    const result = await pool.query(
+      "SELECT id, name, email, password_hash FROM users WHERE email = $1",
+      [email],
+    );
+    const user = result.rows[0];
+    const ok = user ? await verifyPassword(password, user.password_hash) : false;
+
+    if (!ok) {
+      recordFailedLogin(req.ip, email);
+      // Hangi bilginin yanlış olduğu bilerek söylenmez (hesap varlığı sızdırılmaz)
+      return res.status(401).json({ error: "E-posta veya şifre hatalı." });
+    }
+
+    clearFailedLogins(req.ip, email);
+    res.json({
+      token: signToken({ sub: String(user.id), name: user.name, email: user.email }),
+      user: publicUser(user),
+    });
+  } catch (err) {
+    console.error("Giriş hatası:", err.message);
+    res.status(500).json({ error: "Giriş yapılırken sunucu hatası oluştu." });
+  }
+});
+
+app.get("/api/auth/me", requireAuth, async (req, res) => {
+  try {
+    const result = await pool.query("SELECT id, name, email FROM users WHERE id = $1", [req.user.id]);
+    if (result.rows.length === 0) {
+      return res.status(401).json({ error: "Hesap bulunamadı. Lütfen tekrar giriş yapın." });
+    }
+    res.json({ user: publicUser(result.rows[0]) });
+  } catch (err) {
+    console.error("Oturum hatası:", err.message);
+    res.status(500).json({ error: "Sunucu hatası oluştu." });
+  }
+});
+
+// Bu satırdan sonraki tüm /api uç noktaları giriş yapmış kullanıcı ister
+// (kategoriler herkese açık bir listedir, istisna olarak bırakılır)
+app.use("/api", (req, res, next) => {
+  if (req.path === "/categories" || req.path === "/health") return next();
+  return requireAuth(req, res, next);
+});
+
 // 2. Tüm Kategorileri Getir (GET)
 app.get("/api/categories", async (req, res) => {
   try {
@@ -108,9 +218,10 @@ app.get("/api/transactions", async (req, res) => {
       SELECT t.id, t.title, t.amount, t.transaction_date, t.category_id, c.name AS category_name, c.icon
       FROM transactions t
       LEFT JOIN categories c ON t.category_id = c.id
+      WHERE t.user_id = $1
       ORDER BY t.transaction_date DESC, t.id DESC;
     `;
-    const result = await pool.query(query);
+    const result = await pool.query(query, [req.user.id]);
     res.json(result.rows);
   } catch (err) {
     console.error(err.message);
@@ -146,9 +257,9 @@ app.post("/api/transactions", async (req, res) => {
     }
 
     const newTransaction = await pool.query(
-      `INSERT INTO transactions (title, amount, category_id, transaction_date) 
-       VALUES ($1, $2, $3, $4) RETURNING *`,
-      [title.trim(), parsedAmount, category_id, txDate],
+      `INSERT INTO transactions (user_id, title, amount, category_id, transaction_date)
+       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      [req.user.id, title.trim(), parsedAmount, category_id, txDate],
     );
 
     const month = txDate.getMonth() + 1;
@@ -159,14 +270,15 @@ app.post("/api/transactions", async (req, res) => {
               COALESCE((
                 SELECT SUM(t.amount) FROM transactions t
                 WHERE t.category_id = b.category_id
+                  AND t.user_id = b.user_id
                   AND EXTRACT(MONTH FROM t.transaction_date) = $2
                   AND EXTRACT(YEAR FROM t.transaction_date) = $3
               ), 0) AS total_spent
        FROM budgets b
        JOIN categories c ON b.category_id = c.id
-       WHERE b.category_id = $1 AND b.month = $2 AND b.year = $3
+       WHERE b.category_id = $1 AND b.month = $2 AND b.year = $3 AND b.user_id = $4
        LIMIT 1`,
-      [category_id, month, year],
+      [category_id, month, year, req.user.id],
     );
 
     let budget_alert = null;
@@ -268,8 +380,8 @@ app.delete("/api/transactions/:id", async (req, res) => {
   try {
     const { id } = req.params;
     const result = await pool.query(
-      "DELETE FROM transactions WHERE id = $1 RETURNING *",
-      [id],
+      "DELETE FROM transactions WHERE id = $1 AND user_id = $2 RETURNING *",
+      [id, req.user.id],
     );
 
     if (result.rows.length === 0) {
@@ -289,21 +401,24 @@ app.delete("/api/transactions/:id", async (req, res) => {
 // Dönem listesi: harcama veya bütçe bulunan aylar + içinde bulunulan ay (yeniden eskiye)
 app.get("/api/periods", async (req, res) => {
   try {
-    const result = await pool.query(`
+    const result = await pool.query(
+      `
       SELECT p.period, COALESCE(t.cnt, 0)::int AS transaction_count
       FROM (
-        SELECT TO_CHAR(transaction_date, 'YYYY-MM') AS period FROM transactions
+        SELECT TO_CHAR(transaction_date, 'YYYY-MM') AS period FROM transactions WHERE user_id = $1
         UNION
-        SELECT year::text || '-' || LPAD(month::text, 2, '0') FROM budgets
+        SELECT year::text || '-' || LPAD(month::text, 2, '0') FROM budgets WHERE user_id = $1
         UNION
         SELECT TO_CHAR(NOW(), 'YYYY-MM')
       ) p
       LEFT JOIN (
         SELECT TO_CHAR(transaction_date, 'YYYY-MM') AS period, COUNT(*) AS cnt
-        FROM transactions GROUP BY 1
+        FROM transactions WHERE user_id = $1 GROUP BY 1
       ) t ON t.period = p.period
       ORDER BY p.period DESC
-    `);
+    `,
+      [req.user.id],
+    );
     const periods = result.rows.map((r) => {
       const [y, m] = r.period.split("-");
       return {
@@ -348,15 +463,16 @@ app.get("/api/budgets", async (req, res) => {
             SELECT SUM(t.amount)
             FROM transactions t
             WHERE t.category_id = b.category_id
+              AND t.user_id = b.user_id
               AND EXTRACT(MONTH FROM t.transaction_date) = b.month
               AND EXTRACT(YEAR FROM t.transaction_date) = b.year
           ), 0) AS spent_amount
         FROM budgets b
         JOIN categories c ON b.category_id = c.id
-        WHERE b.month = $1 AND b.year = $2
+        WHERE b.month = $1 AND b.year = $2 AND b.user_id = $3
         ORDER BY b.id DESC;
       `;
-      params = [parsedPeriod.month, parsedPeriod.year];
+      params = [parsedPeriod.month, parsedPeriod.year, req.user.id];
     } else {
       // "Tümü" seçiliyse tüm dönemlerin bütçe kayıtları ve toplam harcamaları
       query = `
@@ -371,13 +487,16 @@ app.get("/api/budgets", async (req, res) => {
             SELECT SUM(t.amount)
             FROM transactions t
             WHERE t.category_id = b.category_id
+              AND t.user_id = b.user_id
               AND EXTRACT(MONTH FROM t.transaction_date) = b.month
               AND EXTRACT(YEAR FROM t.transaction_date) = b.year
           ), 0) AS spent_amount
         FROM budgets b
         JOIN categories c ON b.category_id = c.id
+        WHERE b.user_id = $1
         ORDER BY b.year DESC, b.month DESC, b.id DESC;
       `;
+      params = [req.user.id];
     }
 
     const result = await pool.query(query, params);
@@ -438,21 +557,21 @@ app.post("/api/budgets", async (req, res) => {
       (parsedPeriod ? parsedPeriod.year : now.getFullYear());
 
     const existing = await pool.query(
-      "SELECT id FROM budgets WHERE category_id = $1 AND month = $2 AND year = $3 LIMIT 1",
-      [category_id, targetMonth, targetYear],
+      "SELECT id FROM budgets WHERE category_id = $1 AND month = $2 AND year = $3 AND user_id = $4 LIMIT 1",
+      [category_id, targetMonth, targetYear, req.user.id],
     );
 
     let result;
     if (existing.rows.length > 0) {
       result = await pool.query(
-        `UPDATE budgets SET monthly_limit = $1 WHERE id = $2 RETURNING *`,
-        [parsedLimit, existing.rows[0].id],
+        `UPDATE budgets SET monthly_limit = $1 WHERE id = $2 AND user_id = $3 RETURNING *`,
+        [parsedLimit, existing.rows[0].id, req.user.id],
       );
     } else {
       result = await pool.query(
-        `INSERT INTO budgets (category_id, monthly_limit, month, year)
-         VALUES ($1, $2, $3, $4) RETURNING *`,
-        [category_id, parsedLimit, targetMonth, targetYear],
+        `INSERT INTO budgets (user_id, category_id, monthly_limit, month, year)
+         VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+        [req.user.id, category_id, parsedLimit, targetMonth, targetYear],
       );
     }
 
@@ -472,8 +591,8 @@ app.delete("/api/budgets/:id", async (req, res) => {
   try {
     const { id } = req.params;
     const result = await pool.query(
-      "DELETE FROM budgets WHERE id = $1 RETURNING *",
-      [id],
+      "DELETE FROM budgets WHERE id = $1 AND user_id = $2 RETURNING *",
+      [id, req.user.id],
     );
 
     if (result.rows.length === 0) {
@@ -493,7 +612,9 @@ app.delete("/api/budgets/:id", async (req, res) => {
 // 8. AKTİF ÖĞRENME (RETRAIN) VE GİDER TAHMİNİ (FORECAST)
 // -------------------------------------------------------------
 
-// Aktif Öğrenme: Veritabanındaki doğrulanmış kayıtlarla AI modelini yeniden eğit
+// Aktif Öğrenme: Veritabanındaki doğrulanmış kayıtlarla AI modelini yeniden eğit.
+// Kategori modeli tüm kullanıcılar için ortaktır; modele yalnızca açıklama ve
+// kategori gönderilir (kullanıcı kimliği, tutar ve tarih gönderilmez).
 app.post("/api/retrain", async (req, res) => {
   try {
     const dbRecords = await pool.query(`
@@ -526,12 +647,13 @@ app.get("/api/forecast", async (req, res) => {
       SELECT t.amount, TO_CHAR(t.transaction_date, 'YYYY-MM-DD') AS transaction_date, c.name AS category_name
       FROM transactions t
       LEFT JOIN categories c ON t.category_id = c.id
+      WHERE t.user_id = $1
     `;
-    const params = [];
+    const params = [req.user.id];
 
     // Örneğin period="2026-10" ise yalnızca 2026-10 ve öncesindeki kayıtları AI servisine gönderir
     if (parsedPeriod) {
-      txQuery += ` WHERE TO_CHAR(t.transaction_date, 'YYYY-MM') <= $1 `;
+      txQuery += ` AND TO_CHAR(t.transaction_date, 'YYYY-MM') <= $2 `;
       params.push(
         `${parsedPeriod.year}-${String(parsedPeriod.month).padStart(2, "0")}`,
       );

@@ -5,6 +5,17 @@
 ###
 ### ADIM 0: Önce kategorileri listele ve "Giyim & Alışveriş" kategorisinin
 ### id değerini aşağıdaki @cat satırına yaz (örnek: 5).
+
+### 0) Giriş: diğer istekler bu oturum anahtarını kullanır (demo hesabı)
+# @name giris
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "demo@kese.app", "password": "Demo1234" }
+
+###
+@token = {{giris.response.body.token}}
+
 ### =====================================================================
 @base = http://localhost:5000/api
 @cat = 5
@@ -19,6 +30,7 @@ GET {{base}}/categories
 ### T-6a) İlk limit: 1000 TL  (beklenen: 201)
 # @name b1
 POST {{base}}/budgets
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "category_id": {{cat}}, "monthly_limit": 1000, "period": "2026-12" }
@@ -26,15 +38,18 @@ Content-Type: application/json
 ### T-6b) Aynı ay, yeni limit: 1500 TL  (beklenen: 201, AYNI id)
 # @name b2
 POST {{base}}/budgets
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "category_id": {{cat}}, "monthly_limit": 1500, "period": "2026-12" }
 
 ### T-6c) Kontrol (beklenen: bu kategori için TEK satır, monthly_limit = 1500)
 GET {{base}}/budgets?period=2026-12
+Authorization: Bearer {{token}}
 
 ### Limiti T-7 için tekrar 1000 TL yap
 POST {{base}}/budgets
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "category_id": {{cat}}, "monthly_limit": 1000, "period": "2026-12" }
@@ -46,6 +61,7 @@ Content-Type: application/json
 ### T-7a) 850 TL harcama -> %85  (beklenen: 201, budget_alert.status = "warning")
 # @name t1
 POST {{base}}/transactions
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "title": "Test mont alışverişi", "amount": 850, "category_id": {{cat}}, "transaction_date": "2026-12-05" }
@@ -53,6 +69,7 @@ Content-Type: application/json
 ### T-7b) +300 TL -> toplam 1150 TL, %115  (beklenen: 201, budget_alert.status = "exceeded")
 # @name t2
 POST {{base}}/transactions
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "title": "Test ayakkabı alışverişi", "amount": 300, "category_id": {{cat}}, "transaction_date": "2026-12-06" }
@@ -63,18 +80,21 @@ Content-Type: application/json
 
 ### T-8a) Tutar 0  (beklenen: 400 "Harcama tutarı 0'dan büyük ...")
 POST {{base}}/transactions
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "title": "Hatalı tutar", "amount": 0, "category_id": {{cat}} }
 
 ### T-8b) Boş başlık  (beklenen: 400 "Harcama başlığı zorunludur.")
 POST {{base}}/transactions
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "title": "   ", "amount": 100, "category_id": {{cat}} }
 
 ### T-8c) Negatif limit  (beklenen: 400 "Aylık bütçe limiti 0'dan büyük olmalıdır.")
 POST {{base}}/budgets
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "category_id": {{cat}}, "monthly_limit": -5, "period": "2026-12" }
@@ -83,12 +103,16 @@ Content-Type: application/json
 ### TEMİZLİK: test kayıtlarını sil (her biri 200 dönmeli)
 ### =====================================================================
 DELETE {{base}}/transactions/{{t1.response.body.transaction.id}}
+Authorization: Bearer {{token}}
 
 ###
 DELETE {{base}}/transactions/{{t2.response.body.transaction.id}}
+Authorization: Bearer {{token}}
 
 ###
 DELETE {{base}}/budgets/{{b2.response.body.budget.id}}
+Authorization: Bearer {{token}}
 
 ###
 DELETE http://localhost:5000/api/transactions/20
+Authorization: Bearer {{token}}

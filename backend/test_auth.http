@@ -1,0 +1,64 @@
+### =====================================================================
+### Kimlik doğrulama ve veri ayrımı testleri (T-A1 ... T-A8)
+### Her çalıştırmada farklı bir e-posta kullanın ya da @email satırını değiştirin.
+### =====================================================================
+@base = http://localhost:5000/api
+@email = deneme1@ornek.com
+
+### T-A1) Oturum anahtarı olmadan korumalı uç nokta -> 401
+GET {{base}}/transactions
+
+### T-A2) Zayıf şifreyle kayıt -> 400
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{ "name": "Deneme Kullanıcı", "email": "{{email}}", "password": "kisa" }
+
+### T-A3) Geçerli kayıt -> 201, token ve kullanıcı bilgisi döner
+# @name kayit
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{ "name": "Deneme Kullanıcı", "email": "{{email}}", "password": "Deneme2026" }
+
+### T-A4) Aynı e-postayla ikinci kayıt -> 409
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{ "name": "Deneme Kullanıcı", "email": "{{email}}", "password": "Deneme2026" }
+
+###
+@yeniToken = {{kayit.response.body.token}}
+
+### T-A5) Yeni hesabın harcama listesi boş olmalı -> []
+GET {{base}}/transactions
+Authorization: Bearer {{yeniToken}}
+
+### T-A6) Hatalı şifreyle giriş -> 401 (hangi bilginin yanlış olduğu söylenmez)
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "demo@kese.app", "password": "yanlis1234" }
+
+### T-A7) Demo hesabıyla giriş -> 200
+# @name demo
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "demo@kese.app", "password": "Demo1234" }
+
+###
+@demoToken = {{demo.response.body.token}}
+
+### Demo hesabının ilk harcaması (id değerini not edin)
+# @name demoListe
+GET {{base}}/transactions
+Authorization: Bearer {{demoToken}}
+
+### T-A8) Yeni hesap, demo hesabının harcamasını silmeye çalışır -> 404
+DELETE {{base}}/transactions/{{demoListe.response.body.$[0].id}}
+Authorization: Bearer {{yeniToken}}
+
+### T-A9) Değiştirilmiş anahtar -> 401
+GET {{base}}/transactions
+Authorization: Bearer {{demoToken}}x

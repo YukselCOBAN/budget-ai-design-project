@@ -1,20 +1,34 @@
+@base = http://localhost:5000/api
+
+### 0) Giriş: diğer istekler bu oturum anahtarını kullanır (demo hesabı)
+# @name giris
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "demo@kese.app", "password": "Demo1234" }
+
+###
+@token = {{giris.response.body.token}}
+
 ### 1. Sağlık Kontrolü Testi
-GET http://localhost:5000/api/health
+GET {{base}}/health
 
 ###
 
 ### 2. Kategorileri Listeleme Testi
-GET http://localhost:5000/api/categories
+GET {{base}}/categories
 
 ###
 
 ### 3. Harcamaları Listeleme Testi
-GET http://localhost:5000/api/transactions
+GET {{base}}/transactions
+Authorization: Bearer {{token}}
 
 ###
 
 ### 4. Yeni Harcama Ekleme Testi (POST)
-POST http://localhost:5000/api/transactions
+POST {{base}}/transactions
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -25,7 +39,8 @@ Content-Type: application/json
 }
 
 ### 5. AI Kategori Tahmini Testi
-POST http://localhost:5000/api/predict-category
+POST {{base}}/predict-category
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {

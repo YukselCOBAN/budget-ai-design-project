@@ -39,6 +39,7 @@ Harcamalarınızı otomatik kategorilendiren, her ay için ayrı bütçe limiti 
 
 | Özellik | Açıklama |
 |---|---|
+| **Kullanıcı hesapları** | E-posta ve şifreyle kayıt ve giriş. Her kullanıcı yalnızca kendi harcamalarını ve limitlerini görür. Şifreler scrypt ile özetlenerek saklanır, oturum JWT ile yürütülür. |
 | **Otomatik kategori önerisi** | Harcama açıklaması yazılırken model 6 kategoriden birini güven oranıyla önerir ve listeyi otomatik seçer. Model emin değilse seçimi kullanıcıya bırakır. |
 | **Dönem bazlı görünüm** | Dönem seçici, veritabanında harcaması veya bütçesi olan ayları otomatik listeler ve tüm ekranları aynı anda günceller. |
 | **Aya özel bütçe limitleri** | Her kategori ve her ay için ayrı limit. Aynı ay için tekrar kayıt yapılırsa limit güncellenir. |
@@ -51,6 +52,10 @@ Harcamalarınızı otomatik kategorilendiren, her ay için ayrı bütçe limiti 
 ## Ekran Görüntüleri
 
 <table>
+  <tr>
+    <td width="50%"><img src="docs/images/giris.png" alt="Giriş ekranı"><br><sub><b>Giriş ekranı:</b> e-posta ve şifreyle oturum açma</sub></td>
+    <td width="50%"><img src="docs/images/hesap-menusu.png" alt="Hesap menüsü"><br><sub><b>Hesap menüsü:</b> oturumdaki kullanıcı ve çıkış</sub></td>
+  </tr>
   <tr>
     <td width="50%"><img src="docs/images/donem-secici.png" alt="Dönem seçici"><br><sub><b>Dönem seçici:</b> Ekim 2026 görünümü</sub></td>
     <td width="50%"><img src="docs/images/butce-yonetimi.png" alt="Bütçe yönetimi"><br><sub><b>Bütçe yönetimi:</b> kullanım oranına göre sıralı limitler</sub></td>
@@ -70,10 +75,12 @@ Sistem birbirinden bağımsız çalışan üç servisten ve bir veritabanından 
 ```mermaid
 flowchart LR
     UI["React + Vite<br/>Port 5173"] -- "HTTP / JSON" --> API["Node.js / Express<br/>Port 5000"]
-    API -- "parametreli SQL" --> DB[("PostgreSQL")]
+    API -- "parametreli SQL<br/>(her sorguda user_id)" --> DB[("PostgreSQL")]
     API -- "HTTP / JSON" --> AI["Python / Flask<br/>Port 5001"]
     AI --> M["expense_classifier.pkl<br/>expenses_dataset.csv"]
 ```
+
+**Kimlik doğrulama:** Giriş veya kayıt başarılı olunca sunucu 7 gün geçerli bir JWT üretir. Arayüz bu anahtarı her isteğin `Authorization: Bearer` başlığına ekler. Sunucu imzayı ve süreyi doğrular, kullanıcı kimliğini anahtardan alır ve tüm sorguları bu kimlikle sınırlar. Anahtar geçersizse arayüz giriş ekranına döner.
 
 **Örnek akış — kategori önerisi:** Kullanıcı en az 3 karakter yazar → arayüz 450 ms bekleyip `POST /api/predict-category` gönderir → Express başlığı Flask servisine iletir → model kategoriyi ve güven oranını döndürür → Express kategori adını veritabanındaki `id` ile eşleştirir → arayüz kategori listesini otomatik seçer.
 
@@ -85,6 +92,7 @@ flowchart LR
 |---|---|---|
 | Arayüz | React 19, Vite 8, Axios | Tek sayfa uygulama, API istekleri |
 | Sunucu | Node.js, Express 5, `pg`, `dotenv` | REST API, bağlantı havuzu, gizli yapılandırma |
+| Güvenlik | Node.js `crypto` (scrypt, HMAC-SHA256) | Şifre özetleme, JWT imzalama; ek paket gerektirmez |
 | Veritabanı | PostgreSQL | Harcama, kategori ve bütçe verileri |
 | Yapay zekâ | Python, Flask, scikit-learn, pandas, NumPy, joblib | Sınıflandırma, çapraz doğrulama, tahmin, model kaydı |
 
@@ -103,13 +111,19 @@ budget-ai-tracker/
 │   └── requirements.txt         # Python bağımlılıkları
 ├── backend/
 │   ├── index.js                 # REST uç noktaları, bütçe ve öneri mantığı
+│   ├── auth.js                  # Şifre özetleme, JWT, oturum ara katmanı, deneme sınırı
 │   ├── db.js                    # PostgreSQL bağlantı havuzu
 │   └── *.http                   # API test istekleri (VS Code REST Client)
 ├── database/
-│   └── schema.sql               # Tablolar ve başlangıç kategorileri
+│   ├── schema.sql               # Tablolar ve başlangıç kategorileri
+│   └── migrations/
+│       └── 002_kullanici_hesaplari.sql  # Mevcut veritabanına kullanıcı hesaplarını ekler
 ├── docs/images/                 # README görselleri
 └── frontend/
-    └── src/App.jsx              # Arayüz: sekmeler, dönem seçici, formlar
+    └── src/
+        ├── App.jsx              # Oturum yönetimi ve panel: sekmeler, dönem seçici, formlar
+        ├── AuthScreen.jsx       # Giriş ve kayıt ekranı
+        └── Logo.jsx             # Kese logosu
 ```
 
 ---
@@ -138,6 +152,12 @@ psql -U postgres -d budget_ai -f database/schema.sql
 
 > pgAdmin kullanıyorsanız yeni bir veritabanı oluşturup **Query Tool** içinde `database/schema.sql` dosyasını çalıştırabilirsiniz.
 
+**Önceki bir sürümden güncelliyorsanız** yalnızca geçiş dosyasını çalıştırın. Var olan harcama ve limitler demo hesabına aktarılır (`demo@kese.app` / `Demo1234`):
+
+```bash
+psql -U postgres -d budget_ai -f database/migrations/002_kullanici_hesaplari.sql
+```
+
 ### 3. Ortam değişkenlerini ayarlayın
 
 `backend/.env` dosyası oluşturun:
@@ -149,8 +169,11 @@ DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=budget_ai
 PORT=5000
+JWT_SECRET=en_az_32_karakterlik_rastgele_bir_deger
 # İsteğe bağlı: AI_SERVICE_URL=http://127.0.0.1:5001
 ```
+
+`JWT_SECRET` üretmek için: `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`. Tanımlanmazsa sunucu geçici bir anahtar kullanır ve her yeniden başlatmada kullanıcıların tekrar giriş yapması gerekir.
 
 > Örnek dosya: `backend/.env.example`
 
@@ -181,7 +204,7 @@ npm install
 npm run dev
 ```
 
-Tarayıcıda **http://localhost:5173** adresini açın.
+Tarayıcıda **http://localhost:5173** adresini açın. Yeni bir hesap oluşturabilir ya da demo hesabıyla (`demo@kese.app` / `Demo1234`) giriş yapabilirsiniz.
 
 ---
 
@@ -192,6 +215,9 @@ Tarayıcıda **http://localhost:5173** adresini açın.
 | Yöntem | Uç nokta | Açıklama |
 |---|---|---|
 | `GET` | `/api/health` | Sunucu sağlık kontrolü |
+| `POST` | `/api/auth/register` | Kayıt (ad, e-posta, şifre); token ve kullanıcı döndürür |
+| `POST` | `/api/auth/login` | Giriş; 15 dakikada 5 hatalı denemeden sonra 429 |
+| `GET` | `/api/auth/me` | Oturumdaki kullanıcı |
 | `GET` | `/api/categories` | Kategori listesi |
 | `GET` | `/api/periods` | Harcaması veya bütçesi olan aylar (yeniden eskiye) |
 | `GET` | `/api/transactions` | Tüm harcamalar (kategori adıyla) |
@@ -204,7 +230,7 @@ Tarayıcıda **http://localhost:5173** adresini açın.
 | `GET` | `/api/forecast?period=YYYY-MM` | Seçili döneme kadar olan verilerle gelecek ay tahmini |
 | `POST` | `/api/retrain` | Onaylı kayıtlarla modeli yeniden eğitme |
 
-`period` parametresi `YYYY-MM` biçimindedir; `all` verilirse tüm dönemler kullanılır.
+`health`, `categories` ve `auth` dışındaki tüm uç noktalar `Authorization: Bearer <token>` başlığı ister ve yalnızca o kullanıcının verisiyle çalışır. `period` parametresi `YYYY-MM` biçimindedir; `all` verilirse tüm dönemler kullanılır.
 
 <details>
 <summary><b>Örnek istek ve yanıt</b></summary>
@@ -264,7 +290,7 @@ Tek aylık veride tahmin o ayın toplamına eşitlenir. Geçmiş bir dönem seç
 
 <img src="docs/images/model-guncelle.png" alt="Model güncelleme" align="right" width="230">
 
-“Modeli Güncelle” düğmesi veritabanındaki onaylı harcama-kategori çiftlerini temel veri setine ekleyip modeli yeniden eğitir ve sonucu (kayıt sayısı, Macro-F1) gösterir. Modelin tanımadığı kategorilerdeki kayıtlar eğitime alınmaz.
+“Modeli Güncelle” düğmesi veritabanındaki onaylı harcama-kategori çiftlerini temel veri setine ekleyip modeli yeniden eğitir ve sonucu (kayıt sayısı, Macro-F1) gösterir. Modelin tanımadığı kategorilerdeki kayıtlar eğitime alınmaz. Kategori modeli tüm kullanıcılar için ortaktır; modele yalnızca açıklama ve kategori gönderilir, kullanıcı kimliği, tutar ve tarih gönderilmez.
 
 <br clear="right"/>
 
@@ -272,11 +298,12 @@ Tek aylık veride tahmin o ayın toplamına eşitlenir. Geçmiş bir dönem seç
 
 ## Testler
 
-`backend/` klasöründeki `.http` dosyaları [VS Code REST Client](https://marketplace.visualstudio.com/items?itemName=humao.rest-client) eklentisiyle tek tıkla çalıştırılabilir. Test kayıtları dosyaların sonunda otomatik silinir.
+`backend/` klasöründeki `.http` dosyaları [VS Code REST Client](https://marketplace.visualstudio.com/items?itemName=humao.rest-client) eklentisiyle tek tıkla çalıştırılabilir. Her dosya önce demo hesabıyla giriş yapar ve sonraki isteklerde bu oturumu kullanır. Test kayıtları dosyaların sonunda otomatik silinir.
 
 | Dosya | Kapsam |
 |---|---|
 | `test.http` | Temel uç noktalar |
+| `test_auth.http` | Kayıt, giriş, zayıf şifre, aynı e-posta, yetkisiz erişim, hesaplar arası veri ayrımı |
 | `test_ara_rapor3.http` | Aya özel limit güncelleme, %80 ve aşım uyarıları, hatalı girdi (400) |
 | `test_duzeltmeler.http` | Uyarı mesajı ve ayın ilk gününe girilen kaydın doğru aya sayılması |
 
@@ -290,7 +317,7 @@ Tek aylık veride tahmin o ayın toplamına eşitlenir. Geçmiş bir dönem seç
 - [x] Bütçe uyarıları ve tasarruf önerileri
 - [x] Gider tahmini (LR + WMA)
 - [x] Aktif öğrenme ile model güncelleme
-- [ ] Kullanıcı hesabı ve kimlik doğrulama (JWT)
+- [x] Kullanıcı hesabı ve kimlik doğrulama (scrypt + JWT)
 - [x] Düşük güvenli önerilerde kullanıcıya seçim bırakma
 - [x] Harcama formuna tarih alanı ve veritabanından dinamik dönem listesi
 - [x] Türkçeye uygun metin ön işleme ve 12 aday arasından otomatik model seçimi

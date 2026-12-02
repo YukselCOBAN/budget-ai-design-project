@@ -1,6 +1,8 @@
 import { Fragment, useState, useEffect, useCallback } from "react";
 import axios from "axios";
 import "./App.css";
+import Logo from "./Logo.jsx";
+import AuthScreen from "./AuthScreen.jsx";
 
 const API_URL = "http://localhost:5000/api";
 
@@ -43,18 +45,6 @@ const STATUS_TEXT = {
 const ICONS = {
   trash: "M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3",
 };
-// Kese logosu: K harfi; altın renkli kol yükselen bir çizgiyi andırır
-function Logo() {
-  return (
-    <svg className="brand-mark" width="34" height="34" viewBox="0 0 32 32" aria-hidden="true">
-      <rect width="32" height="32" rx="7" fill="#13315C" />
-      <path d="M10 7V25" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="square" />
-      <path d="M13.2 16L21.5 7" stroke="#C9A227" strokeWidth="3.2" />
-      <path d="M15.6 14.2L22 25" stroke="#FFFFFF" strokeWidth="3.2" />
-    </svg>
-  );
-}
-
 function Icon({ name, size = 16 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -64,7 +54,91 @@ function Icon({ name, size = 16 }) {
   );
 }
 
+// ---------------------------------------------------------------------
+// Oturum: anahtar tarayıcıda saklanır, her isteğe eklenir
+// ---------------------------------------------------------------------
+const STORAGE_KEY = "kese_session";
+
+function loadSession() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+function saveSession(session) {
+  try {
+    if (session) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+    else window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Tarayıcı depolamaya izin vermiyorsa oturum yalnızca bu sekmede yaşar
+  }
+}
+function setAuthHeader(token) {
+  if (token) axios.defaults.headers.common.Authorization = `Bearer ${token}`;
+  else delete axios.defaults.headers.common.Authorization;
+}
+
+const initialSession = loadSession();
+setAuthHeader(initialSession?.token);
+
+// Süresi dolan ya da geçersiz oturumda (401) giriş ekranına dönülür.
+// Yakalayıcı modül düzeyinde bir kez kurulur; böylece ilk açılıştaki
+// isteklere de uygulanır.
+let onUnauthorized = null;
+axios.interceptors.response.use(
+  (res) => res,
+  (error) => {
+    const url = error?.config?.url || "";
+    if (error?.response?.status === 401 && !url.includes("/auth/") && onUnauthorized) {
+      onUnauthorized();
+    }
+    return Promise.reject(error);
+  },
+);
+
 export default function App() {
+  const [session, setSession] = useState(initialSession);
+  const [authNotice, setAuthNotice] = useState("");
+
+  const handleAuth = ({ token, user }) => {
+    const next = { token, user };
+    setAuthHeader(token);
+    saveSession(next);
+    setAuthNotice("");
+    setSession(next);
+  };
+
+  const handleLogout = useCallback((notice = "") => {
+    setAuthHeader(null);
+    saveSession(null);
+    setAuthNotice(notice);
+    setSession(null);
+  }, []);
+
+  useEffect(() => {
+    onUnauthorized = () => handleLogout("Oturumunuzun süresi doldu. Lütfen tekrar giriş yapın.");
+    return () => {
+      onUnauthorized = null;
+    };
+  }, [handleLogout]);
+
+  if (!session) {
+    return <AuthScreen apiUrl={API_URL} onAuth={handleAuth} notice={authNotice} />;
+  }
+  return <Dashboard key={session.user.id} user={session.user} onLogout={() => handleLogout()} />;
+}
+
+const initialsOf = (name) =>
+  String(name || "")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toLocaleUpperCase("tr-TR"))
+    .join("");
+
+function Dashboard({ user, onLogout }) {
   const [activeTab, setActiveTab] = useState("overview");
   const [selectedPeriod, setSelectedPeriod] = useState(null);
   const [periods, setPeriods] = useState([]);
@@ -178,6 +252,7 @@ export default function App() {
 
   // Sunucudan gelen hata mesajını kullanıcıya gösterir
   const alertError = (error, fallback) => {
+    if (error?.response?.status === 401) return; // giriş ekranına yönlendirilecek
     window.alert(error?.response?.data?.error || fallback);
   };
 
@@ -437,6 +512,21 @@ export default function App() {
             >
               {isRetraining ? "Model eğitiliyor…" : "Modeli güncelle"}
             </button>
+            <details className="user-menu">
+              <summary aria-label="Hesap menüsü">
+                <span className="avatar" aria-hidden="true">{initialsOf(user.name)}</span>
+                <span className="user-name">{user.name}</span>
+              </summary>
+              <div className="user-pop">
+                <div className="who">
+                  <strong>{user.name}</strong>
+                  <span>{user.email}</span>
+                </div>
+                <button className="btn light full" onClick={onLogout}>
+                  Çıkış yap
+                </button>
+              </div>
+            </details>
           </div>
         </div>
       </header>
