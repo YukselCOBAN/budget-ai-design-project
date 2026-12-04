@@ -6,6 +6,7 @@
 //  - Sadece Node.js'in yerleşik crypto modülü kullanılır; ek paket gerekmez.
 // =====================================================================
 const crypto = require("crypto");
+require("dotenv").config(); // JWT_SECRET, dosya tek başına yüklendiğinde de okunsun
 
 const SCRYPT = { N: 2 ** 17, r: 8, p: 1, keylen: 64 };
 const SCRYPT_MAXMEM = 256 * 1024 * 1024;
@@ -65,10 +66,10 @@ async function verifyPassword(password, stored) {
 
 const b64url = (buf) => Buffer.from(buf).toString("base64url");
 
-function signToken(payload) {
+function signToken(payload, ttlSeconds = TOKEN_TTL_SECONDS) {
   const now = Math.floor(Date.now() / 1000);
   const header = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-  const body = b64url(JSON.stringify({ ...payload, iat: now, exp: now + TOKEN_TTL_SECONDS }));
+  const body = b64url(JSON.stringify({ ...payload, iat: now, exp: now + ttlSeconds }));
   const signature = crypto.createHmac("sha256", JWT_SECRET).update(`${header}.${body}`).digest();
   return `${header}.${body}.${b64url(signature)}`;
 }

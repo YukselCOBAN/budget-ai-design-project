@@ -36,6 +36,9 @@ const money = (n) =>
     maximumFractionDigits: 2,
   });
 
+// Eğilim (doğrusal regresyon) tahmine bu kadar aylık veriden sonra katılır (ai-service/forecasting.py)
+const TREND_MIN_MONTHS = 12;
+
 const STATUS_TEXT = {
   normal: "Yolunda",
   warning: "Sınıra yaklaştı",
@@ -1053,7 +1056,13 @@ function Dashboard({ user, onLogout }) {
               <div className="summary-item">
                 <div className="label">Kullanılan veri</div>
                 <div className="value num">{analyzed.length} ay</div>
-                <div className="sub">{forecast.sufficient_data ? "Eğilim analizi yapıldı" : "Veri birikiyor"}</div>
+                <div className="sub">
+                  {!forecast.sufficient_data
+                    ? "Veri birikiyor"
+                    : analyzed.length >= TREND_MIN_MONTHS
+                      ? "Eğilim analizi yapıldı"
+                      : "Ağırlıklı ortalama kullanıldı"}
+                </div>
               </div>
             </section>
 
@@ -1093,9 +1102,11 @@ function Dashboard({ user, onLogout }) {
                 <details className="explain">
                   <summary>Bu tahmin nasıl hesaplanıyor?</summary>
                   <p>
-                    {forecast.sufficient_data
-                      ? `Son ${analyzed.length} ayın toplam harcamaları kullanıldı. İki yöntemin ortalaması alındı: doğrusal regresyon aylar arasındaki artış veya azalış eğilimini devam ettirir, ağırlıklı ortalama ise son aylara daha fazla önem verir. Kayıtlı ay sayısı arttıkça tahmin daha güvenilir hâle gelir.`
-                      : "Henüz yalnızca bir aylık veri olduğu için tahmin o ayın toplamına eşit alındı. En az iki aylık kayıt biriktiğinde eğilime dayalı tahmin devreye girer."}
+                    {!forecast.sufficient_data
+                      ? "Henüz yalnızca bir aylık veri olduğu için tahmin o ayın toplamına eşit alındı. İki aylık kayıt biriktiğinde ağırlıklı ortalama devreye girer."
+                      : analyzed.length >= TREND_MIN_MONTHS
+                        ? `Son ${analyzed.length} ayın toplam harcamaları kullanıldı. İki yöntemin ortalaması alındı: doğrusal regresyon aylar arasındaki artış veya azalış eğilimini devam ettirir, ağırlıklı ortalama ise son aylara daha fazla önem verir.`
+                        : `Son ${analyzed.length} ayın toplam harcamaları, son aylara daha fazla ağırlık verilerek ortalandı. Artış veya azalış eğilimi ${TREND_MIN_MONTHS} aylık kayıt biriktiğinde hesaba katılır; daha kısa geçmişte eğilim tahmini yanıltıcı olabildiği için kullanılmaz.`}
                   </p>
                 </details>
               </section>

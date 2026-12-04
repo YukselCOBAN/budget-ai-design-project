@@ -1,3 +1,4 @@
+import os
 import pandas as pd
 import numpy as np
 import joblib
@@ -10,6 +11,8 @@ from sklearn.calibration import CalibratedClassifierCV
 from sklearn.pipeline import Pipeline, FeatureUnion
 from sklearn.metrics import classification_report, accuracy_score, f1_score, confusion_matrix
 from text_utils import tr_lower
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 TURKISH_STOPWORDS = [
     "ve", "veya", "ile", "için", "de", "da", "bu", "şu", "o", "bir",
@@ -47,7 +50,9 @@ def build_models():
         "Calibrated Linear SVM": CalibratedClassifierCV(LinearSVC(random_state=42, C=1.0)),
     }
 
-def run_training_and_evaluation(csv_path="expenses_dataset.csv", extra_records=None):
+def run_training_and_evaluation(csv_path=None, extra_records=None, model_path=None):
+    csv_path = csv_path or os.path.join(BASE_DIR, "expenses_dataset.csv")
+    model_path = model_path or os.path.join(BASE_DIR, "expense_classifier.pkl")
     df = pd.read_csv(csv_path)
 
     # Aktif öğrenme (retrain) ile yeni doğrulanmış kayıtlar geldiyse birleştir
@@ -175,8 +180,8 @@ def run_training_and_evaluation(csv_path="expenses_dataset.csv", extra_records=N
 
     # Tüm veriyle eğit ve kaydet
     best_model.fit(df["description"], df["category"])
-    joblib.dump(best_model, "expense_classifier.pkl")
-    print("\nGüncel model 'expense_classifier.pkl' olarak kaydedildi.")
+    joblib.dump(best_model, model_path)
+    print(f"\nGüncel model '{os.path.basename(model_path)}' olarak kaydedildi.")
 
     return {
         "total_records": len(df),

@@ -28,10 +28,37 @@ const TR_MONTHS = [
 function parseDateInput(value) {
   if (!value) return new Date();
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value).trim());
-  if (m) {
-    return new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10), 12, 0, 0);
+  if (!m) return new Date(NaN);
+  const [y, mo, d] = [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)];
+  const date = new Date(y, mo - 1, d, 12, 0, 0);
+  // 2026-02-30 gibi takvimde olmayan günler JavaScript'te sonraki aya kayar; reddedilir
+  if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) {
+    return new Date(NaN);
   }
-  return new Date(value);
+  return date;
+}
+
+// Tutar ve limit sütunları NUMERIC(10, 2): en fazla 99.999.999,99
+const MAX_AMOUNT = 99999999.99;
+
+// "12abc" gibi değerleri kabul etmeden tutarı sayıya çevirir; geçersizse NaN
+function parseMoney(value) {
+  if (typeof value === "number") return value;
+  if (typeof value === "string" && /^\s*\d+(\.\d+)?\s*$/.test(value)) return Number(value);
+  return NaN;
+}
+const isValidMoney = (n) => Number.isFinite(n) && n > 0 && n <= MAX_AMOUNT;
+
+// URL'deki kimlik pozitif tam sayı değilse null döner
+function parseId(value) {
+  return /^\d{1,9}$/.test(String(value)) ? parseInt(value, 10) : null;
+}
+
+async function categoryExists(categoryId) {
+  const id = parseId(categoryId);
+  if (id === null) return false;
+  const result = await pool.query("SELECT 1 FROM categories WHERE id = $1", [id]);
+  return result.rows.length > 0;
 }
 
 app.use(cors());
@@ -43,7 +70,7 @@ function parsePeriodParam(period, fallbackMonth, fallbackYear) {
     return null;
   }
   const match = /^(\d{4})-(\d{2})$/.exec(String(period).trim());
-  if (!match) {
+  if (!match || parseInt(match[2], 10) < 1 || parseInt(match[2], 10) > 12) {
     return { year: fallbackYear, month: fallbackMonth };
   }
   return {
@@ -236,17 +263,23 @@ app.post("/api/transactions", async (req, res) => {
   try {
     const { title, amount, category_id, transaction_date } = req.body;
 
-    if (!title || !title.trim()) {
+    if (typeof title !== "string" || !title.trim()) {
       return res.status(400).json({ error: "Harcama başlığı zorunludur." });
     }
-    const parsedAmount = parseFloat(amount);
-    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+    if (title.trim().length > 255) {
+      return res.status(400).json({ error: "Harcama başlığı en fazla 255 karakter olabilir." });
+    }
+    const parsedAmount = parseMoney(amount);
+    if (!isValidMoney(parsedAmount)) {
       return res.status(400).json({
-        error: "Harcama tutarı 0'dan büyük geçerli bir sayı olmalıdır.",
+        error: "Harcama tutarı 0'dan büyük ve 99.999.999,99 TL'yi aşmayan bir sayı olmalıdır.",
       });
     }
     if (!category_id) {
       return res.status(400).json({ error: "Kategori seçimi zorunludur." });
+    }
+    if (!(await categoryExists(category_id))) {
+      return res.status(400).json({ error: "Seçilen kategori bulunamadı." });
     }
 
     const txDate = parseDateInput(transaction_date);
@@ -378,7 +411,10 @@ app.post("/api/predict-category", async (req, res) => {
 // 6. Harcama Kaydı Silme Uç Noktası
 app.delete("/api/transactions/:id", async (req, res) => {
   try {
-    const { id } = req.params;
+    const id = parseId(req.params.id);
+    if (id === null) {
+      return res.status(404).json({ error: "Silinecek harcama bulunamadı." });
+    }
     const result = await pool.query(
       "DELETE FROM transactions WHERE id = $1 AND user_id = $2 RETURNING *",
       [id, req.user.id],
@@ -536,11 +572,20 @@ app.post("/api/budgets", async (req, res) => {
     if (!category_id) {
       return res.status(400).json({ error: "Kategori seçimi zorunludur." });
     }
-    const parsedLimit = parseFloat(monthly_limit);
-    if (isNaN(parsedLimit) || parsedLimit <= 0) {
+    const parsedLimit = parseMoney(monthly_limit);
+    if (!isValidMoney(parsedLimit)) {
       return res
         .status(400)
-        .json({ error: "Aylık bütçe limiti 0'dan büyük olmalıdır." });
+        .json({ error: "Aylık bütçe limiti 0'dan büyük ve 99.999.999,99 TL'yi aşmayan bir sayı olmalıdır." });
+    }
+    if (!(await categoryExists(category_id))) {
+      return res.status(400).json({ error: "Seçilen kategori bulunamadı." });
+    }
+    if (period !== undefined && period !== null && !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(period))) {
+      return res.status(400).json({ error: "Dönem YYYY-AA biçiminde olmalıdır (ör. 2026-12)." });
+    }
+    if (month !== undefined && !(parseInt(month, 10) >= 1 && parseInt(month, 10) <= 12)) {
+      return res.status(400).json({ error: "Ay 1 ile 12 arasında olmalıdır." });
     }
 
     const now = new Date();
@@ -589,7 +634,10 @@ app.post("/api/budgets", async (req, res) => {
 
 app.delete("/api/budgets/:id", async (req, res) => {
   try {
-    const { id } = req.params;
+    const id = parseId(req.params.id);
+    if (id === null) {
+      return res.status(404).json({ error: "Silinecek bütçe limiti bulunamadı." });
+    }
     const result = await pool.query(
       "DELETE FROM budgets WHERE id = $1 AND user_id = $2 RETURNING *",
       [id, req.user.id],
@@ -678,13 +726,20 @@ app.get("/api/forecast", async (req, res) => {
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, (err) => {
-  // Express 5, port hatasını (ör. port başka bir program tarafından kullanılıyorsa)
-  // bu fonksiyona iletir; hata varsa açıkça yazıp kapanıyoruz.
-  if (err) {
-    console.error(`Sunucu başlatılamadı: ${err.message}`);
-    console.error(`${PORT} portu başka bir program tarafından kullanılıyor olabilir.`);
-    process.exit(1);
-  }
-  console.log(`Sunucu ${PORT} portunda aktif!`);
-});
+
+// Dosya doğrudan çalıştırıldığında (node index.js) sunucu açılır;
+// testlerde ise uygulama içe aktarılır ve rastgele bir portta başlatılır.
+if (require.main === module) {
+  app.listen(PORT, (err) => {
+    // Express 5, port hatasını (ör. port başka bir program tarafından kullanılıyorsa)
+    // bu fonksiyona iletir; hata varsa açıkça yazıp kapanıyoruz.
+    if (err) {
+      console.error(`Sunucu başlatılamadı: ${err.message}`);
+      console.error(`${PORT} portu başka bir program tarafından kullanılıyor olabilir.`);
+      process.exit(1);
+    }
+    console.log(`Sunucu ${PORT} portunda aktif!`);
+  });
+}
+
+module.exports = app;

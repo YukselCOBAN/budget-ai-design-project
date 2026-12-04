@@ -44,7 +44,7 @@ Harcamalarınızı otomatik kategorilendiren, her ay için ayrı bütçe limiti 
 | **Dönem bazlı görünüm** | Dönem seçici, veritabanında harcaması veya bütçesi olan ayları otomatik listeler ve tüm ekranları aynı anda günceller. |
 | **Aya özel bütçe limitleri** | Her kategori ve her ay için ayrı limit. Aynı ay için tekrar kayıt yapılırsa limit güncellenir. |
 | **Uyarı ve tasarruf önerisi** | Kullanım %80'e ulaşınca uyarı, limit aşılınca kırmızı bant ve kategoriye özel tasarruf önerisi. |
-| **Gider tahmini** | Seçili döneme kadar olan verilerle Doğrusal Regresyon + Ağırlıklı Hareketli Ortalama (WMA) hibrit tahmini. |
+| **Gider tahmini** | Seçili döneme kadar olan verilerle gelecek ay tahmini: kısa geçmişte ağırlıklı hareketli ortalama, 12 aydan sonra doğrusal regresyon ile hibrit. Kural, gerçek banka verisiyle yapılan karşılaştırmaya dayanır. |
 | **Aktif öğrenme** | “Modeli Güncelle” ile kullanıcının onayladığı kayıtlar eğitime eklenir; model servis kapanmadan yenilenir. |
 
 ---
@@ -106,12 +106,17 @@ budget-ai-tracker/
 │   ├── app.py                   # Flask: /predict-category, /retrain, /forecast, /health
 │   ├── train_model.py           # Ablation, 5 katlı CV, 12 aday arasından model seçimi
 │   ├── text_utils.py            # Türkçeye uygun küçük harf dönüşümü
+│   ├── forecasting.py           # Gider tahmini yöntemleri ve uygulamanın tahmin kuralı
+│   ├── evaluate_forecast.py     # Tahmin yöntemlerinin gerçek banka verisiyle karşılaştırılması
+│   ├── data/                    # MoneyVis aylık özeti ve karşılaştırma sonuçları
+│   ├── tests/                   # unittest/pytest testleri ve model kabul örnekleri
 │   ├── expenses_dataset.csv     # 298 kayıtlık etiketli veri seti
 │   ├── expense_classifier.pkl   # Eğitilmiş model
 │   └── requirements.txt         # Python bağımlılıkları
 ├── backend/
 │   ├── index.js                 # REST uç noktaları, bütçe ve öneri mantığı
 │   ├── auth.js                  # Şifre özetleme, JWT, oturum ara katmanı, deneme sınırı
+│   ├── tests/                   # Otomatik testler ve yük testi betiği
 │   ├── db.js                    # PostgreSQL bağlantı havuzu
 │   └── *.http                   # API test istekleri (VS Code REST Client)
 ├── database/
@@ -278,13 +283,30 @@ Türkçeye uygun küçük harf dönüşümü, en iyi Macro-F1 değerini %78.22'd
 
 ### Gider tahmini
 
-Kayıtlar aylara göre toplanır. En az iki ay varsa doğrusal regresyon (genel eğilim) ile ağırlıklı hareketli ortalamanın (son aylara daha fazla ağırlık) ortalaması alınır:
+Kayıtlar aylara göre toplanır. Tahmin kuralı, geçmişin uzunluğuna göre değişir:
+
+| Kayıtlı ay | Yöntem |
+|---|---|
+| 1 | O ayın toplamı |
+| 2–11 | Ağırlıklı hareketli ortalama (son aylara daha fazla ağırlık) |
+| 12 ve üzeri | Doğrusal regresyon ile ağırlıklı ortalamanın ortalaması (hibrit) |
 
 ```text
-tahmin = ( LR(n) + WMA ) / 2        WMA = Σ (i+1)·yᵢ / Σ (i+1)
+WMA = Σ (i+1)·yᵢ / Σ (i+1)          hibrit = ( LR(n) + WMA ) / 2
 ```
 
-Tek aylık veride tahmin o ayın toplamına eşitlenir. Geçmiş bir dönem seçildiğinde yalnızca o döneme kadar olan veriler kullanılır.
+Geçmiş bir dönem seçildiğinde yalnızca o döneme kadar olan veriler kullanılır.
+
+**Yöntem karşılaştırması (`ai-service/evaluate_forecast.py`).** Kural, gerçek bir banka hesabının 83 aylık verisi (MoneyVis, Firat vd., EuroVis 2023) üzerinde kayan başlangıçlı geriye dönük testle seçilmiştir: her ay yalnızca önceki aylar kullanılarak tahmin edilmiş, 71 ay test edilmiştir. Tüketim harcamasında ortalama mutlak hata (MAE, aylık ortalama 2.204 £):
+
+| Kullanılan geçmiş | Son ay (naif) | Ağırlıklı ortalama | Hibrit | Kese kuralı |
+|---|---|---|---|---|
+| Tüm geçmiş | 1.006 £ | 688 £ | 687 £ | **687 £** |
+| Son 12 ay | 1.006 £ | 678 £ | 735 £ | **735 £** |
+| Son 6 ay | 1.006 £ | 732 £ | 826 £ | **732 £** |
+| Son 3 ay | 1.006 £ | 810 £ | 1.071 £ | **810 £** |
+
+Kısa geçmişte doğrusal regresyon dengesizleştiği için hibrit yöntem 3 aylık veride naif tahminden %6 daha kötü sonuç vermiştir; bu nedenle 12 aydan kısa geçmişte yalnızca ağırlıklı ortalama kullanılır. Karşılaştırmayı yeniden üretmek için veri setini indirip `python evaluate_forecast.py laramee26openBankTransactionData.xlsx` komutunu çalıştırın; dosya verilmezse depodaki aylık özet (`ai-service/data/moneyvis_aylik_harcama.csv`) kullanılır.
 
 ### Aktif öğrenme
 
@@ -297,6 +319,43 @@ Tek aylık veride tahmin o ayın toplamına eşitlenir. Geçmiş bir dönem seç
 ---
 
 ## Testler
+
+### Otomatik testler
+
+Testler ek paket gerektirmez: arka uçta Node.js'in yerleşik test çalıştırıcısı (`node:test`), yapay zekâ servisinde Python'un `unittest` modülü kullanılır (pytest ile de çalışır).
+
+```bash
+# Arka uç: 5 birim + 30 entegrasyon testi (PostgreSQL açık olmalı)
+cd backend
+npm test
+
+# Yapay zekâ servisi: 32 test
+cd ai-service
+python -m unittest discover -s tests -v
+```
+
+| Test grubu | Kapsam |
+|---|---|
+| `backend/tests/auth.test.js` | Şifre özetleme (tuz, doğrulama, bozuk özet), JWT imzalama ve süre kontrolü |
+| `backend/tests/api.test.js` | Kayıt ve giriş, deneme sınırı, JWT saldırı senaryoları, harcama ve limit doğrulamaları, %80 uyarısı ve limit aşımı, kullanıcılar arası veri ayrımı, dönem listesi, yapay zekâ servisiyle bütünleşme |
+| `ai-service/tests/test_text_utils.py` | Türkçe büyük/küçük harf dönüşümü |
+| `ai-service/tests/test_forecasting.py` | LR, WMA ve hibrit tahmin hesapları, aylık toplama |
+| `ai-service/tests/test_api.py` | Uç nokta sözleşmeleri, görülmemiş 30 örnekte model kabul testi (eşik %70), yeniden eğitim (model dosyasına dokunmadan) |
+
+Entegrasyon testleri her çalıştırmada benzersiz test kullanıcıları açar ve en sonda bunları verileriyle birlikte siler; mevcut kayıtlara dokunulmaz. Yapay zekâ servisi kapalıysa ona bağlı testler atlanır.
+
+### Yük testi
+
+Arka uç ve yapay zekâ servisi açıkken:
+
+```bash
+cd backend
+npm run yuk-testi
+```
+
+Demo hesabıyla giriş yapılır; 5 uç nokta 1, 10, 50 ve 100 eşzamanlı kullanıcıyla 10'ar saniye ölçülür. İstek/saniye, ortalama, p50, p95, p99 yanıt süresi ve hata oranı ekrana yazılır ve `backend/tests/sonuclar/` klasörüne kaydedilir. Süre ve kullanıcı sayıları `SURE` ve `KULLANICILAR` ortam değişkenleriyle değiştirilebilir.
+
+### Elle çalıştırılan API istekleri
 
 `backend/` klasöründeki `.http` dosyaları [VS Code REST Client](https://marketplace.visualstudio.com/items?itemName=humao.rest-client) eklentisiyle tek tıkla çalıştırılabilir. Her dosya önce demo hesabıyla giriş yapar ve sonraki isteklerde bu oturumu kullanır. Test kayıtları dosyaların sonunda otomatik silinir.
 
@@ -321,8 +380,8 @@ Tek aylık veride tahmin o ayın toplamına eşitlenir. Geçmiş bir dönem seç
 - [x] Düşük güvenli önerilerde kullanıcıya seçim bırakma
 - [x] Harcama formuna tarih alanı ve veritabanından dinamik dönem listesi
 - [x] Türkçeye uygun metin ön işleme ve 12 aday arasından otomatik model seçimi
-- [ ] Tahmin isabetinin ölçülmesi (MAE / MAPE)
-- [ ] Otomatik testler (Jest, pytest)
+- [x] Tahmin isabetinin ölçülmesi (MAE, RMSE, MAPE) ve ölçüme dayalı tahmin kuralı
+- [x] Otomatik testler (node:test, unittest) ve yük testi
 
 ---
 
